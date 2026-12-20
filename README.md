@@ -38,14 +38,28 @@ The sections below cover the idea first, then setup, commands, and paths.
 
 ### About <a name="about"></a>
 
-Running multiple AI coding harnesses and switching between personal, work, and gateway accounts splits your chat history, skills, MCP servers, global rules, and hooks across separate folders. Tether keeps them in sync from one `~/.tether/` directory.
+I keep switching between AI coding apps and accounts, usually because one hits its limit halfway through a task. Then the next one knows nothing, and I start over.
 
-- **Multi-account Claude Desktop sidebar sync** across real per-account folders (no symlinks or junctions), with `lastActivityAt` conflict resolution, deletion tombstones, continuation chaining, fork linking, and a review of each change with `--choose`.
-- **Multi-provider T3 Code session sync** importing Claude, Codex, Antigravity, and OpenCode sessions into `statev2.sqlite` with SQLite online backups and subfolder matching. Forks, archives, and deletes follow the same rules for every harness.
-- **Many-to-many chat sharing (`tether share`)** copying chosen chats across Claude, Codex, OpenCode, and T3 Code (and reading from Antigravity), updating uncontinued copies when originals grow, and linking continued copies as forks in T3 Code.
-- **Two-way Antigravity sync** copying real conversation `.db` files, `brain/` transcripts, and `conversation_summaries.db` rows between Antigravity Desktop and T3 Code ACP profiles.
-- **Hash-verified skills and canonical MCP sync** comparing `~/.tether/skills/` by SHA-256 and projecting `~/.tether/mcp.json` non-destructively into every detected harness without overwriting servers or newer skill edits of your own.
-- **Shared rules, safety hooks, checks, and multi-device handover** mirroring `~/.tether/` guidance to every harness, `off`/`safety`/`full` hooks to Claude, Codex, and Antigravity, deterministic AST checks, and checksum-verified `manifest.json` export/import archives.
+> _"/init first, then read the whole repo. Claude was halfway through this, so pitch me your understanding and what's left in the queue."_
+
+The setup doesn't come along either. I add the same skills, rules, and MCP servers again, and over time they drift apart, so a rule I fixed in one app is still the old one in the next.
+
+So I made Tether. I keep one setup in `~/.tether/`, and every app gets it. When I move to another app, the chat can come along.
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Two laptops side by side, this device and another device. On this device, the folder ~/.tether/ holds your rules, skills, MCP servers, and hooks, and tether copies them into each app's own folder, ~/.claude/, ~/.codex/, ~/.config/opencode/, and ~/.gemini/. A chat that started in Claude is copied with tether share, continues in Codex, and can move on to OpenCode, Antigravity, or T3 Code, in any direction. With tether export and tether import, one zip file that you move carries the setup, and Claude and Codex chats, between the two devices. On the other device, tether share copies those chats to the other apps too." width="100%"/>
+</p>
+
+Each part of the picture is one command, and you can preview a sync before it changes anything.
+
+- **One setup for every app:** `tether config`, `tether skills`, and `tether mcp` copy your rules, skills, and MCP servers into each app, and hooks into Claude, Codex, and Antigravity.
+- **Chats between apps:** `tether share` copies a chat from any app to any other, so you continue where you stopped. It works with Claude, Codex, OpenCode, Antigravity, and T3 Code.
+- **Chats between Claude accounts:** `tether claude` shows the same chat list in every account.
+- **Chats in T3 Code and Antigravity:** `tether t3` brings the chats of your other apps into T3 Code, and `tether agy` keeps Antigravity's chats the same in both.
+- **Another device:** `tether export` and `tether import` move your setup in one zip file, with your Claude and Codex chats if you want.
+- **Nothing lost:** Tether makes a backup before it writes, and it never overwrites a chat that you continued.
+
+The [User Guide](docs/guide.md) explains each one in detail.
 
 ---
 
@@ -178,11 +192,11 @@ Every sync target has a read-only `preview-*` sibling. Pass `HOOKS=off`, `HOOKS=
 | `preview-config`, `config` | Mirrors rules to every detected harness, and hooks to Claude, Codex, Antigravity, and T3 ACP profiles |
 | `preview-skills`, `skills`, `pull-skills` | Diffs and syncs skills by SHA-256 hash without touching unmanaged harness skills |
 | `preview-mcp`, `mcp` | Syncs `~/.tether/mcp.json` into every detected harness and leaves servers you added yourself alone |
-| `preview-claude`, `claude` | Syncs Claude Desktop sidebars across accounts and gateway mode and repairs entries |
+| `preview-claude`, `claude` | Syncs Claude Desktop sidebars across accounts, also when it runs on an API, and repairs entries |
 | `preview-agy`, `agy` | Syncs Antigravity Desktop and T3 ACP conversations in both directions |
 | `preview-t3`, `t3` | Backs up `statev2.sqlite` and imports Claude, Codex, Antigravity, and OpenCode sessions |
 | `preview-sessions`, `sessions`, `choose-sessions` | Runs session sync (or interactive `--choose` review) across Claude, Antigravity, and T3 Code |
-| `preview-share`, `share` | Shares chosen chats across Claude, Codex, OpenCode, and T3 Code (reads from Antigravity too) |
+| `preview-share`, `share` | Shares chosen chats across Claude, Codex, OpenCode, Antigravity, and T3 Code |
 | `preview-sync`, `sync` | Runs sessions, skills, MCP, and config sync together |
 | `export`, `preview-import`, `import` | Packs, previews, or imports checksum-verified `manifest.json` bundles under `bundles/` |
 | `preview-update`, `update` | Updates each installed harness CLI in the place it is installed, and skips the ones that are missing |
