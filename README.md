@@ -2,6 +2,10 @@
 
 > Sync sessions, skills, rules, MCP servers, and hooks across Claude, Codex, Antigravity, OpenCode, and T3 Code, including multi-account setups, on Windows, Linux, and macOS from a single static Go binary.
 
+<p align="center">
+  <img src="assets/logo.svg" alt="tether" width="100%"/>
+</p>
+
 <div align="center">
 
 [![CI](https://img.shields.io/github/actions/workflow/status/zirachw/tether/ci.yml?branch=main&style=for-the-badge&label=CI)][ci-url]
