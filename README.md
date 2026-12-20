@@ -59,6 +59,8 @@ Each part of the picture is one command, and you can preview a sync before it ch
 - **Another device:** `tether export` and `tether import` move your setup in one zip file, with your Claude and Codex chats if you want.
 - **Nothing lost:** Tether makes a backup before it writes, and it never overwrites a chat that you continued.
 
+**Why not just use T3 Code?** T3 Code works great when you start new chats inside it with its own tools. Tether is for when your chats and setups are already scattered across Claude, Codex, Antigravity, OpenCode, and multiple accounts or devices, and you want them synced across the apps and/or T3 Code.
+
 The [User Guide](docs/guide.md) explains each one in detail.
 
 ---
