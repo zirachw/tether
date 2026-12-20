@@ -1,0 +1,20 @@
+# Canonical skill inventory (~/.tether/skills.toml).
+# Store personal custom skills under ~/.tether/skills/private/<name>/SKILL.md
+# and upstream public skills under ~/.tether/skills/public/<name>/SKILL.md.
+#
+# Example public skills:
+# [public.tether]
+# repo = "https://github.com/zirachw/tether"
+# install = "npx skills add zirachw/tether"
+# skills = ["tether"]
+# purpose = "Operate tether sync, handover bundles, and milestone AST checks safely"
+# harnesses = ["claude", "codex", "antigravity", "opencode", "copilot"]
+#
+# Example private self-made skill:
+# [private.custom]
+# purpose = "Custom Skill"
+# harnesses = ["claude", "codex", "antigravity", "opencode", "copilot"]
+
+[public]
+
+[private]

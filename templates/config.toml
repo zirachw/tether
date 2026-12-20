@@ -1,0 +1,58 @@
+# Canonical Tether configuration (~/.tether/config.toml).
+# Edit values here; Tether reads this file via Python's stdlib tomllib.
+
+[hooks]
+# Hook profile: "off", "safety" (default), or "full"
+profile = "safety"
+# Scripts for the "full" profile, relative to ~/.tether. Example:
+# stop_gates = [{ script = "gates/writing.py", args = ["--stop"] }]
+post_edit_gates = []
+stop_gates = []
+
+[hooks.command_gate]
+deny_no_verify = true
+deny_ai_attribution = true
+check_commit_subject = true
+ask_on_push_and_pr = true
+ask_on_broad_git_add = true
+ask_on_package_install = true
+check_git_author_identity = true
+# Example custom rule using TOML literal strings (no backslash escaping needed):
+# extra_deny = [{ pattern = '\bpip\s+install\b', reason = 'Use uv instead of pip.' }]
+extra_deny = []
+extra_ask = []
+
+[models]
+claude_default = "claude-opus-5-5"
+codex_default = "gpt-6.3-astra"
+antigravity_default = "gemini-4-neon-high"
+known_claude_models = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+  "claude-fable-5-2",
+  "claude-fable-5-1",
+  "claude-fable-5",
+  "claude-opus-5",
+  "claude-opus-4-8",
+  "claude-opus-4-7",
+  "claude-opus-4-6",
+  "claude-opus-4-5",
+  "claude-sonnet-5",
+  "claude-sonnet-4-6",
+  "claude-haiku-4-5",
+]
+
+[sync]
+t3_match_subfolders = true
+claude_desktop_include_cli = false
+claude_desktop_days = 30
+backup_keep = 5
+
+[checks]
+file_order = true
+test_naming = true
+no_sleep_tests = true
+safety_hygiene = true
+core_purity = true
+max_test_name_length = 50
