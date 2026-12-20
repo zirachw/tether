@@ -114,3 +114,24 @@ jobs:
       - env:
           CGO_ENABLED: "0"
         run: go run ./cmd/tether status
+
+  ci-pass:
+    name: ci-pass
+    needs: [changes, quality, security, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: |
+          for res in "$CHANGES_RESULT" "$QUALITY_RESULT" "$SECURITY_RESULT" "$TEST_RESULT"; do
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "CI gate failed: changes=$CHANGES_RESULT quality=$QUALITY_RESULT security=$SECURITY_RESULT test=$TEST_RESULT"
+              exit 1
+            fi
+          done
