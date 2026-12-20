@@ -67,21 +67,14 @@ The [User Guide](docs/guide.md) explains each one in detail.
 
 Your rules, machine notes, MCP definitions, config, and shared skills live in `~/.tether/` (or `$TETHER_HOME`). Tether projects them across every detected harness and syncs transcripts between desktop clients and T3 Code.
 
-```text
-~/.tether/                      rules, machine.md, config.toml, skills.toml, mcp.json, skills/
-    |
-    +--> ~/.claude/             CLAUDE.md, settings.json hooks, .claude.json MCP, skills/
-    +--> Claude Desktop         real-folder sidebar sync across accounts and gateway mode
-    +--> ~/.codex/              AGENTS.md, hooks.json, config.toml MCP, skills/
-    +--> ~/.gemini/             AGENTS.md, config/rules/, hooks.json, mcp_config.json, skills/
-    +--> ~/.config/opencode/    AGENTS.md, opencode.json MCP, skills/ (when detected)
-    `--> ~/.t3/userdata/        statev2.sqlite (Claude, Codex, Antigravity, OpenCode) and antigravity-acp
-```
+<p align="center">
+  <img src="assets/folders.svg" alt="What ~/.tether/ writes to. ~/.claude/: CLAUDE.md, settings.json hooks, .claude.json MCP, skills/. Claude Desktop: The same chat list for every account, also when you use an API. ~/.codex/: AGENTS.md, hooks.json, config.toml MCP, skills/. ~/.gemini/: AGENTS.md, config/rules/, hooks.json, mcp_config.json, skills/. ~/.config/opencode/: AGENTS.md, opencode.json MCP, skills/. ~/.t3/userdata/: Threads from all four apps in statev2.sqlite, and antigravity-acp." width="100%"/>
+</p>
 
 Running `make status` prints a read-only snapshot across every harness on the machine.
 
 <p align="center">
-  <img src="assets/status-preview.svg" alt="make status terminal output" width="760"/>
+  <img src="assets/status-preview.svg" alt="make status terminal output" width="100%"/>
 </p>
 
 The Go codebase stays split into seven focused package areas.
