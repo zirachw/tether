@@ -62,6 +62,8 @@ make preview-sessions
 make sessions
 ```
 
+T3 Code shows a chat under the project whose folder it was started in. A chat from a subfolder goes to the same project, and `t3_match_subfolders = false` in `config.toml` turns that off.
+
 Use interactive mode when you want to review and approve individual Claude Desktop, Antigravity, and T3 Code actions (`[add]`, `[mod]`, `[archive]`, `[del]`, and `[conflict/revive]`) before writing.
 
 ```bash
