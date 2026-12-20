@@ -58,3 +58,15 @@ func CreateAgyRoot(
 	ExecSQL(t, convDB, "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, body TEXT)")
 	ExecSQL(t, convDB, "INSERT OR REPLACE INTO steps VALUES (?, ?)", steps, title)
 }
+
+func ContinueAgyChat(t *testing.T, rootDir string, cid string, step int, text string) {
+	t.Helper()
+
+	line, _ := json.Marshal(map[string]any{
+		"step_index": step, "type": "USER_INPUT",
+		"created_at": "2026-12-19T12:00:00Z", "content": text,
+	})
+	WriteFile(t, filepath.Join(
+		rootDir, "brain", cid, ".system_generated", "logs", "transcript.jsonl",
+	), Dedent(string(line)))
+}
