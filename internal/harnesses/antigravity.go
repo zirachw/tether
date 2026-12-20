@@ -321,7 +321,7 @@ func LoadAntigravitySessions(
 	var sessions []NormalizedSession
 
 	for _, summary := range list {
-		if session, ok := buildAgySession(summary, models); ok {
+		if session, ok := buildAgySession(ctx, summary, models); ok {
 			sessions = append(sessions, session)
 		}
 	}
@@ -356,6 +356,7 @@ func newestAgySummaries(ctx context.Context, roots []string) []AntigravitySummar
 }
 
 func buildAgySession(
+	ctx context.Context,
 	summary AntigravitySummary,
 	models config.ModelsConfig,
 ) (NormalizedSession, bool) {
@@ -369,6 +370,8 @@ func buildAgySession(
 	)
 
 	model, messages := parseBrainTranscript(transcript)
+
+	messages = withCopiedAgySteps(ctx, summary, messages)
 	if len(messages) == 0 {
 		return NormalizedSession{}, false
 	}
@@ -426,13 +429,6 @@ func buildAgyUpsertSQL(
 	rawRow map[string]any,
 	appDataDir string,
 ) (string, []any) {
-	row := make(map[string]any, len(rawRow)+1)
-	for k, v := range rawRow {
-		row[k] = v
-	}
-
-	row["app_data_dir"] = appDataDir
-
 	var (
 		quotedCols, placeholders, updates []string
 		args                              []any
@@ -443,7 +439,11 @@ func buildAgyUpsertSQL(
 			continue
 		}
 
-		val, ok := row[col]
+		val, ok := rawRow[col]
+		if col == "app_data_dir" {
+			val, ok = appDataDir, true
+		}
+
 		if !ok {
 			continue
 		}

@@ -57,8 +57,8 @@ type t3ShareMatch struct {
 const toolLinesLimit = 12
 
 var (
-	ShareTargetOrder = []string{"claude", "codex", "opencode"}
-	ShareTargetsAll  = []string{"claude", "codex", "opencode", "t3"}
+	ShareTargetOrder = []string{"claude", "codex", "opencode", "antigravity"}
+	ShareTargetsAll  = []string{"claude", "codex", "opencode", "antigravity", "t3"}
 
 	SourceDrivers = map[string]string{
 		"claude":      "claudeAgent",
@@ -111,6 +111,18 @@ var (
 				_ *state.RunBackup,
 			) ([]harnesses.WriteResult, error) {
 				return harnesses.WriteOpenCode(ctx, jobs, cmd), nil
+			},
+		},
+		"antigravity": {
+			Driver: "antigravity",
+			Write: func(
+				ctx context.Context,
+				p paths.Paths,
+				jobs []harnesses.ShareJob,
+				_ []string,
+				backup *state.RunBackup,
+			) ([]harnesses.WriteResult, error) {
+				return harnesses.WriteAntigravity(ctx, p, jobs, backup)
 			},
 		},
 	}
@@ -446,6 +458,13 @@ func ShareChats(
 	if showsClaude {
 		findPIDs := func() []int { return sys.MatchingPIDs(ctx, sys.ClaudeProcessNames()) }
 		if err := system.EnsureClosed(ctx, sys, "Claude Desktop", findPIDs, prompt); err != nil {
+			return plans, err
+		}
+	}
+
+	if slices.Contains(names, "antigravity") && harnesses.AntigravityShareRoot(p) != "" {
+		findPIDs := func() []int { return sys.MatchingPIDs(ctx, sys.AntigravityProcessNames()) }
+		if err := system.EnsureClosed(ctx, sys, "Antigravity", findPIDs, prompt); err != nil {
 			return plans, err
 		}
 	}

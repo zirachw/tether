@@ -72,7 +72,7 @@ Edit canonical files inside `~/.tether/` (`convention.md`, `lessons.md`, `config
 Live session writes touch SQLite databases and Claude Desktop sidebars, so always preview first and close running desktop apps when prompted.
 
 - Run `tether sessions` for automatic sync, or `tether sessions --choose` to review adds, updates, archives, deletions, and `[conflict/revive]` items interactively.
-- Run `tether share --to all --preview --days 7` to preview copying recent chats across Claude, Codex, OpenCode, and T3 Code, then `tether share` to copy selected chats without overwriting continued copies.
+- Run `tether share --to all --preview --days 7` to preview copying recent chats across Claude, Codex, OpenCode, Antigravity, and T3 Code, then `tether share` to copy selected chats without overwriting continued copies.
 - Expect a session deleted in a harness to be archived in T3 Code, not deleted. A fork is never touched when its parent is archived or deleted.
 - Never force-kill desktop apps in non-interactive shells, and never delete backups by hand. Tether keeps the newest `backup_keep` of each kind.
 

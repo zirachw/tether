@@ -43,10 +43,10 @@ choose-sessions: ## Interactively review and pick session sync actions before ap
 preview-share: ## Preview sharing chats across harnesses (pass SHARE_FLAGS="--to all --days 7")
 	$(TETHER) share --preview $(SHARE_FLAGS)
 
-share: ## Share chats across Claude, Codex, OpenCode, and T3 Code (interactive or via SHARE_FLAGS)
+share: ## Share chats across Claude, Codex, OpenCode, Antigravity, and T3 Code (interactive or via SHARE_FLAGS)
 	$(TETHER) share $(SHARE_FLAGS)
 
-preview-claude: ## Dry-run Claude Desktop multi-account and gateway sidebar sync
+preview-claude: ## Dry-run Claude Desktop sidebar sync across accounts and API use
 	$(TETHER) claude --preview
 
 claude: ## Sync Claude Desktop sidebars and repair entries across account folders

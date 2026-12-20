@@ -189,7 +189,7 @@ func printUsage(w io.Writer) {
 		"  agy          Sync Antigravity desktop and T3 ACP profiles",
 		"  sessions     Run claude, agy, and t3 session sync together",
 		"  sync         Run sessions, skills, mcp, and config sync",
-		"  share        Copy chats directly between Claude, Codex, OpenCode, and T3 Code",
+		"  share        Copy chats between Claude, Codex, OpenCode, Antigravity, and T3 Code",
 		"  export       Create a portable zip handover bundle",
 		"  import       Restore a handover bundle with checksum verification",
 		"  update       Update installed harness CLIs",
