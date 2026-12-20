@@ -1,0 +1,10 @@
+# Go build outputs and test binaries
+bin/
+dist/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Exported handover archives
+bundles/
