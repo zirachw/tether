@@ -1,0 +1,116 @@
+package sessions
+
+import (
+	"context"
+	"slices"
+
+	"github.com/zirachw/tether/internal/aggregators/t3code"
+	"github.com/zirachw/tether/internal/config"
+	"github.com/zirachw/tether/internal/harnesses"
+	"github.com/zirachw/tether/internal/paths"
+	"github.com/zirachw/tether/internal/system"
+)
+
+var AllProviders = []string{"claude", "codex", "antigravity", "opencode"}
+
+func Gather(
+	ctx context.Context,
+	p paths.Paths,
+	cfg config.TetherConfig,
+	providers []string,
+	seenClaude map[string][]string,
+) []harnesses.NormalizedSession {
+	if len(providers) == 0 {
+		providers = AllProviders
+	}
+
+	var out []harnesses.NormalizedSession
+
+	if slices.Contains(providers, "claude") {
+		out = append(out, gatherClaude(p, cfg, seenClaude)...)
+	}
+
+	if slices.Contains(providers, "codex") {
+		out = append(out, harnesses.LoadCodexSessions(
+			ctx, p.CodexSessions(), p.CodexStateDB(), cfg.Models,
+		)...)
+	}
+
+	if slices.Contains(providers, "antigravity") {
+		roots := append([]string{p.AntigravityData()}, p.AntigravityExtraRoots...)
+		roots = append(roots, p.T3AntigravityACPDirs()...)
+		out = append(out, harnesses.LoadAntigravitySessions(ctx, roots, cfg.Models)...)
+	}
+
+	if slices.Contains(providers, "opencode") {
+		out = append(out, harnesses.LoadOpenCodeSessions(ctx, p.OpenCodeDB(), true)...)
+	}
+
+	return out
+}
+
+func gatherClaude(
+	p paths.Paths,
+	cfg config.TetherConfig,
+	seenClaude map[string][]string,
+) []harnesses.NormalizedSession {
+	chats := harnesses.CollectClaudeChats(p)
+	owned := map[string]bool{}
+
+	for _, chat := range chats {
+		for _, cid := range chat.IDs {
+			owned[cid] = true
+		}
+	}
+
+	deleted := harnesses.CollectDeletedClaudeIDs(p)
+	for nativeID, older := range seenClaude {
+		if !deleted[nativeID] {
+			continue
+		}
+
+		for _, cid := range older {
+			if !owned[cid] {
+				deleted[cid] = true
+			}
+		}
+	}
+
+	return harnesses.LoadClaudeSessions(
+		p.ClaudeProjects(),
+		deleted,
+		cfg.Models,
+		harnesses.CollectArchivedClaudeIDs(p),
+		chats,
+		p.StateDir,
+	)
+}
+
+func SyncT3Code(
+	ctx context.Context,
+	p paths.Paths,
+	sys system.Adapter,
+	cfg config.TetherConfig,
+	preview bool,
+	providers []string,
+	matchSubfolders *bool,
+	approvedKeys map[string]bool,
+	prompt system.PromptFunc,
+) ([]t3code.Action, error) {
+	useSub := cfg.Sync.T3MatchSubfolders
+	if matchSubfolders != nil {
+		useSub = *matchSubfolders
+	}
+
+	seenClaude := t3code.LoadSeen(p.StateDir)["claudeAgent"]
+	gathered := Gather(ctx, p, cfg, providers, seenClaude)
+	linked := LinkCopies(p, gathered)
+
+	return t3code.SyncWithBackup(ctx, p, sys, linked, t3code.SyncOptions{
+		Preview:         preview,
+		MatchSubfolders: useSub,
+		BackupKeep:      cfg.Sync.BackupKeep,
+		ApprovedKeys:    approvedKeys,
+		Prompt:          prompt,
+	})
+}
