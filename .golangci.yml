@@ -1,0 +1,59 @@
+version: "2"
+
+linters:
+  enable:
+    - decorder
+    - depguard
+    - dupl
+    - errcheck
+    - funlen
+    - gocognit
+    - gocyclo
+    - gosec
+    - govet
+    - lll
+    - nestif
+    - staticcheck
+    - unused
+    - wsl_v5
+  settings:
+    decorder:
+      disable-dec-order-check: false
+    depguard:
+      rules:
+        test_harness_boundary:
+          files:
+            - "**/tests/behaviour/**/*.go"
+            - "**/tests/rules/**/*.go"
+          deny:
+            - pkg: github.com/zirachw/tether/internal
+              desc: import internal packages through tests/harness
+    dupl:
+      threshold: 150
+    funlen:
+      lines: 65
+      statements: 45
+    gocognit:
+      min-complexity: 25
+    gocyclo:
+      min-complexity: 18
+    gosec:
+      excludes:
+        - G204
+        - G304
+        - G401
+        - G505
+    lll:
+      line-length: 100
+      tab-width: 4
+    nestif:
+      min-complexity: 5
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/zirachw/tether
