@@ -76,6 +76,10 @@ If Claude Desktop, Antigravity, or T3 Code is still running, Tether asks before 
 
 Use `tether share` to copy chosen chats from one harness into any other supported harness, including T3 Code, so you can continue the same conversation in a different tool.
 
+<p align="center">
+  <img src="../assets/share.svg" alt="A chat that started in Claude is copied with tether share and continues in Codex with the earlier messages in place." width="100%"/>
+</p>
+
 ```bash
 tether share
 tether share --from claude --to codex,opencode,t3 --days 7
