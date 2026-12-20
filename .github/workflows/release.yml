@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build static archives and checksums
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ver="${TAG_NAME#v}"
+          mkdir -p dist
+          for target in windows/amd64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            stage="dist/stage-${os}-${arch}"
+            mkdir -p "$stage"
+            bin="tether"
+            if [ "$os" = "windows" ]; then
+              bin="tether.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$stage/$bin" ./cmd/tether
+            cp LICENSE README.md "$stage/"
+            archive="tether_${ver}_${os}_${arch}"
+            if [ "$os" = "windows" ]; then
+              (cd "$stage" && zip -q "../${archive}.zip" "$bin" LICENSE README.md)
+            else
+              tar -C "$stage" -czf "dist/${archive}.tar.gz" "$bin" LICENSE README.md
+            fi
+            rm -rf "$stage"
+          done
+          (cd dist && sha256sum tether_* > checksums.txt)
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG_NAME" dist/* --verify-tag --generate-notes
