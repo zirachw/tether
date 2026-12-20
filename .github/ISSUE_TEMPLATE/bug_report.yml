@@ -1,0 +1,37 @@
+name: Bug report
+description: Report a sync, parsing, or CLI issue
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Please run `tether status` and share read-only output with personal paths masked.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Tether and harness versions
+      placeholder: "tether v0.1.0, Claude Code 2.1.353, Codex 0.179.0"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command run and output
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true

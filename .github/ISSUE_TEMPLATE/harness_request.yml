@@ -1,0 +1,23 @@
+name: Harness support request
+description: Request session or config sync for another coding harness
+labels: ["enhancement"]
+body:
+  - type: input
+    id: harness
+    attributes:
+      label: Harness name and version
+      placeholder: "Pi 0.x / Qwen Code / ..."
+    validations:
+      required: true
+  - type: textarea
+    id: storage
+    attributes:
+      label: Local config and session paths
+      description: Where the tool stores rules, skills, MCP config, and chat history on disk.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Import or CLI notes
+      description: Official export/import commands or source repository links if open source.
