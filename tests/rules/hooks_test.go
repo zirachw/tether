@@ -20,6 +20,13 @@ func TestCommandGateDecisions(t *testing.T) {
 		want string
 	}{
 		{name: "no_verify", cmd: "git commit --no-verify -m 'fix: ok'", want: "deny"},
+		{
+			name: "no_verify_after_long_message",
+			cmd:  "git commit -m 'fix: ok\n\nTwo lines; one break.' --no-verify",
+			want: "deny",
+		},
+		{name: "no_verify_set_first", cmd: "F=--no-verify; git commit $F", want: "deny"},
+		{name: "no_verify_without_git", cmd: "python note.py '--no-verify'", want: "allow"},
 		{name: "bad_subject", cmd: "git commit -m 'Updated stuff.'", want: "deny"},
 		{
 			name: "ai_footer",
