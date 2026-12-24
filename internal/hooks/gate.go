@@ -48,8 +48,11 @@ var (
 
 	noVerifyRules = []CommandRule{
 		{
-			Pattern: regexp.MustCompile(`--no-verify\b`),
-			Reason:  "Never skip hooks with --no-verify. Fix what the hook reports.",
+			// The flag may stand far from git, such as after a long message or in a variable.
+			Pattern: regexp.MustCompile(
+				`(?s)\bgit\b.*--no-verify\b|--no-verify\b.*\bgit\b`,
+			),
+			Reason: "Never skip hooks with --no-verify. Fix what the hook reports.",
 		},
 	}
 
