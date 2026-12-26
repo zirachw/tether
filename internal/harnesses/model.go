@@ -69,8 +69,8 @@ func ToolNote(name string, detail string) string {
 	fields := strings.Fields(detail)
 	text := strings.Join(fields, " ")
 
-	if len(text) > toolDetailLimit {
-		text = text[:toolDetailLimit] + "..."
+	if letters := []rune(text); len(letters) > toolDetailLimit {
+		text = string(letters[:toolDetailLimit]) + "..."
 	}
 
 	if text != "" {

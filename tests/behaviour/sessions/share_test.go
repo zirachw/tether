@@ -86,6 +86,56 @@ func TestShareKeepsMessageSentDuringWork(t *testing.T) {
 	}
 }
 
+func TestShareToClaudeKeepsEveryMessage(t *testing.T) {
+	step := strings.Repeat("a", 159) + "é and more"
+	cases := map[string][][3]string{
+		"long step with accent": {
+			{"user", "Remember PINEAPPLE", "2026-12-01T10:00:00Z"},
+			{"step", step, "2026-12-01T10:00:02Z"},
+			{"assistant", "Noted PINEAPPLE", "2026-12-01T10:00:05Z"},
+		},
+		"message sent during reply": {
+			{"user", "Remember PINEAPPLE", "2026-12-01T10:00:00Z"},
+			{"assistant", "Noted PINEAPPLE", "2026-12-01T10:00:09Z"},
+			{"user", "Add MANGO", "2026-12-01T10:00:05Z"},
+			{"assistant", "Noted MANGO", "2026-12-01T10:00:12Z"},
+		},
+	}
+
+	for name, messages := range cases {
+		env := harness.NewEnv(t)
+		p := env.Paths
+		ctx := context.Background()
+
+		harness.WriteCodexRollout(t, p.CodexSessions(), "chat-1", "/work/alpha", messages)
+
+		all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+		plans := harness.PlanShare(p, all, all, []string{"claude"})
+
+		done, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil)
+		if err != nil || len(done) != 1 || done[0].Status != "copy" {
+			t.Errorf("%s: got %+v (%v), want one whole copy", name, done, err)
+		}
+	}
+}
+
+func TestSharedChatOpensWithMessageOfPerson(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+
+	harness.WriteCodexRollout(t, p.CodexSessions(), "chat-1", "/work/alpha", [][3]string{
+		{"step", "ls", "2026-12-01T10:00:00Z"},
+		{"user", "Remember PINEAPPLE", "2026-12-01T10:00:02Z"},
+	})
+
+	all := harness.GatherSessions(context.Background(), p, env.Cfg, nil)
+	texts := harness.PlanShare(p, all, all, []string{"claude"})[0].Texts
+
+	if len(texts) != 3 || texts[0].Role != "user" || texts[2].Text != "Remember PINEAPPLE" {
+		t.Fatalf("chat that opens with steps: got %+v, want note, steps, and message", texts)
+	}
+}
+
 func assertContinuedCopyLinksFork(
 	t *testing.T,
 	env *harness.Env,

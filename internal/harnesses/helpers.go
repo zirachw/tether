@@ -19,8 +19,8 @@ func firstTitleLine(text string) string {
 	line, _, _ := strings.Cut(trimmed, "\n")
 	line = strings.TrimSpace(line)
 
-	if len(line) > 120 {
-		return line[:120]
+	if letters := []rune(line); len(letters) > 120 {
+		return string(letters[:120])
 	}
 
 	if line == "" {
