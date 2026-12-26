@@ -305,6 +305,10 @@ func (sc *syncContext) syncSession(
 	ctx context.Context,
 	session harnesses.NormalizedSession,
 ) (*Action, error) {
+	if session.Unreadable != "" {
+		return nil, nil
+	}
+
 	allIDs := append([]string{session.NativeID}, session.PriorNativeIDs...)
 
 	for _, cid := range allIDs {
