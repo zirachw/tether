@@ -77,6 +77,34 @@ func CollectClaudeChats(p paths.Paths) []ClaudeChat {
 	return out
 }
 
+func CollectClaudeFolders(p paths.Paths) map[string]string {
+	folders := map[string]string{}
+	newest := map[string]claudeEntryRank{}
+
+	for _, root := range []string{p.ClaudeSessions(), p.GatewaySessions()} {
+		matches, _ := filepath.Glob(filepath.Join(root, "*", "*", "local_*.json"))
+		for _, item := range matches {
+			entry := readSidebarEntry(item)
+			if entry == nil {
+				continue
+			}
+
+			id, _ := entry.Data["cliSessionId"].(string)
+			folder, _ := entry.Data["cwd"].(string)
+			rank := readClaudeEntryActivity(item)
+
+			if prev, ok := newest[id]; folder == "" || (ok && rankGreater(prev, rank)) {
+				continue
+			}
+
+			newest[id] = rank
+			folders[id] = paths.PlainPath(folder)
+		}
+	}
+
+	return folders
+}
+
 func CollectArchivedClaudeIDs(p paths.Paths) map[string]bool {
 	archived := map[string]bool{}
 

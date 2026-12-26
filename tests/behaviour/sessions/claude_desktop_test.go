@@ -45,6 +45,38 @@ func TestClaudeDesktopCopiesAcrossAccounts(t *testing.T) {
 	}
 }
 
+func TestMovedClaudeChatIsSharedFromNewFolder(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	chatID := "44444444-4444-4444-8444-444444444444"
+
+	harness.WriteClaudeTranscript(
+		t, p.ClaudeProjects(), "-work-alpha", chatID, "/work/alpha", "Fruit", [][3]string{
+			{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"},
+		},
+	)
+
+	folders := map[string]string{"acct-a": "/work/beta", "acct-b": "/work/alpha"}
+	for account, folder := range folders {
+		active := 1000
+		if account == "acct-a" {
+			active = 2000
+		}
+
+		entry, _ := json.Marshal(map[string]any{
+			"sessionId": "local_" + chatID, "cliSessionId": chatID,
+			"cwd": folder, "lastActivityAt": active,
+		})
+		file := filepath.Join(p.ClaudeSessions(), account, "org", "local_"+chatID+".json")
+		harness.WriteFile(t, file, string(entry))
+	}
+
+	chats := harness.GatherSessions(context.Background(), p, env.Cfg, []string{"claude"})
+	if len(chats) != 1 || chats[0].CWD != "/work/beta" {
+		t.Fatalf("chat moved from alpha to beta: got %+v, want one chat in /work/beta", chats)
+	}
+}
+
 func TestClaudeDesktopRevivesNewerDeletedChat(t *testing.T) {
 	env := harness.NewEnv(t)
 	p := env.Paths

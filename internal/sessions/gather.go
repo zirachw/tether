@@ -76,7 +76,7 @@ func gatherClaude(
 		}
 	}
 
-	return harnesses.LoadClaudeSessions(
+	loaded := harnesses.LoadClaudeSessions(
 		p.ClaudeProjects(),
 		deleted,
 		cfg.Models,
@@ -84,6 +84,16 @@ func gatherClaude(
 		chats,
 		p.StateDir,
 	)
+	folders := harnesses.CollectClaudeFolders(p)
+
+	// The history keeps the folder where a chat started, and only the app knows where it was moved
+	for i := range loaded {
+		if folder := folders[loaded[i].NativeID]; folder != "" {
+			loaded[i].CWD = folder
+		}
+	}
+
+	return loaded
 }
 
 func SyncT3Code(
