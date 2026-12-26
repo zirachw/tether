@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +51,39 @@ func TestShareCopiesCodexToClaudeAndLinksFork(t *testing.T) {
 	}
 
 	assertContinuedCopyLinksFork(t, env, reloaded, repoDir)
+}
+
+func TestShareKeepsMessageSentDuringWork(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	ctx := context.Background()
+
+	harness.WriteClaudeTranscript(
+		t, p.ClaudeProjects(), "-work-alpha", "33333333-3333-4333-8333-333333333333",
+		"/work/alpha", "Fruit", [][3]string{
+			{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"},
+			{"queued prompt", "Add MANGO", "2026-12-19T11:00:02Z"},
+			{"queued task-notification", "Build finished", "2026-12-19T11:00:03Z"},
+			{"assistant", "Noted both", "2026-12-19T11:00:05Z"},
+		},
+	)
+
+	all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+	plans := harness.PlanShare(p, all, all, []string{"codex"})
+
+	if len(plans) != 1 {
+		t.Fatalf("one Claude chat: got %d plans, want 1", len(plans))
+	}
+
+	var got []string
+	for _, item := range plans[0].Texts[1:] {
+		got = append(got, item.Role+" "+item.Text)
+	}
+
+	want := []string{"user Add MANGO", "assistant Noted both"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("message sent during work: got %q after the first one, want %q", got, want)
+	}
 }
 
 func assertContinuedCopyLinksFork(

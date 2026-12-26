@@ -69,18 +69,26 @@ type claudeCacheFile struct {
 }
 
 type claudeLineRecord struct {
-	Type             string          `json:"type"`
-	Entrypoint       string          `json:"entrypoint"`
-	CWD              string          `json:"cwd"`
-	SessionID        string          `json:"sessionId"`
-	CustomTitle      string          `json:"customTitle"`
-	AITitle          string          `json:"aiTitle"`
-	UUID             string          `json:"uuid"`
-	Timestamp        string          `json:"timestamp"`
-	IsSidechain      bool            `json:"isSidechain"`
-	IsMeta           bool            `json:"isMeta"`
-	IsCompactSummary bool            `json:"isCompactSummary"`
-	Message          json.RawMessage `json:"message"`
+	Type             string           `json:"type"`
+	Entrypoint       string           `json:"entrypoint"`
+	CWD              string           `json:"cwd"`
+	SessionID        string           `json:"sessionId"`
+	CustomTitle      string           `json:"customTitle"`
+	AITitle          string           `json:"aiTitle"`
+	UUID             string           `json:"uuid"`
+	Timestamp        string           `json:"timestamp"`
+	IsSidechain      bool             `json:"isSidechain"`
+	IsMeta           bool             `json:"isMeta"`
+	IsCompactSummary bool             `json:"isCompactSummary"`
+	Message          json.RawMessage  `json:"message"`
+	Attachment       claudeAttachment `json:"attachment"`
+}
+
+type claudeAttachment struct {
+	Type        string          `json:"type"`
+	CommandMode string          `json:"commandMode"`
+	Prompt      json.RawMessage `json:"prompt"`
+	IsMeta      bool            `json:"isMeta"`
 }
 
 type claudeMsgPayload struct {
@@ -97,7 +105,7 @@ type claudeParseResult struct {
 
 const (
 	claudeCacheFileName = "claude-scan-cache.json"
-	claudeCacheVersion  = 1
+	claudeCacheVersion  = 2
 	copyTailTolerance   = 25
 	forkMinWork         = 30 * time.Minute
 )
@@ -370,6 +378,7 @@ func parseClaudeLine(
 	}
 
 	applyClaudeMetadata(tr, &rec, modified)
+	rec.readQueuedPrompt()
 
 	if rec.IsSidechain || rec.IsMeta || rec.IsCompactSummary ||
 		(rec.Type != "user" && rec.Type != "assistant") || len(rec.Message) == 0 {
@@ -377,6 +386,22 @@ func parseClaudeLine(
 	}
 
 	return applyClaudeMessage(tr, &rec, fallbackTS, tools)
+}
+
+func (rec *claudeLineRecord) readQueuedPrompt() {
+	sent := rec.Attachment
+	if rec.Type != "attachment" || sent.Type != "queued_command" ||
+		sent.CommandMode != "prompt" || sent.IsMeta || len(sent.Prompt) == 0 {
+		return
+	}
+
+	message, err := json.Marshal(claudeMsgPayload{Content: sent.Prompt})
+	if err != nil {
+		return
+	}
+
+	rec.Type = "user"
+	rec.Message = message
 }
 
 func applyClaudeMetadata(tr *ClaudeTranscript, rec *claudeLineRecord, modified time.Time) {
