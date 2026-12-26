@@ -225,7 +225,7 @@ These guides go deeper than this page.
 - [User Guide](docs/guide.md) covers initialization, `config.toml`/`skills.toml`/`mcp.json`, hook profiles, `--choose` session review, delete/archive/resurrect rules, milestone checks, and remote-phone Tailscale pairing.
 - [Tether Skill](skills/tether/SKILL.md) teaches your coding agent to set up Tether, preview each sync, and run it safely.
 - [Machine Handover Guide](docs/handover.md) documents the `manifest.json` zip contract and step-by-step migration across laptops or a Linux VPS.
-- [Habits Worth Breaking](templates/lessons.md) holds eight short cards on common engineering mistakes, each with a before and after diff and the check that catches it.
+- [Habits Worth Breaking](templates/lessons/habits.md) holds eight short cards on common engineering mistakes, each with a before and after diff and the check that catches it.
 
 ---
 

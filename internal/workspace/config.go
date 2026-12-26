@@ -42,7 +42,7 @@ var (
 	templateFiles = []string{
 		"convention.md",
 		"compact.md",
-		"lessons.md",
+		"lessons/habits.md",
 		"config.toml",
 		"skills.toml",
 		"mcp.json",
@@ -59,6 +59,12 @@ func InitTetherHome(p paths.Paths, preview bool) ([]string, error) {
 	for _, name := range templateFiles {
 		dst := filepath.Join(p.TetherHome, name)
 		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+
+		// Starter cards never join a folder that already holds own cards.
+		dir := filepath.Dir(dst)
+		if dir != p.TetherHome && (state.IsDir(dir) || state.IsFile(dir+".md")) {
 			continue
 		}
 
@@ -596,6 +602,10 @@ func SyncConfigs(p paths.Paths, hookProfile string, preview bool) ([]string, []s
 		return syncer.changed, syncer.warnings, nil
 	}
 
+	if err := syncer.moveOldLessons(p.TetherLessons()); err != nil {
+		return syncer.changed, syncer.warnings, err
+	}
+
 	manifestPath := filepath.Join(p.StateDir, hookManifestFile)
 	managed := loadStringSetMap(manifestPath)
 
@@ -633,6 +643,41 @@ func (s *configSyncer) checkConventionFile(conv string) bool {
 	}
 
 	return true
+}
+
+func (s *configSyncer) moveOldLessons(folder string) error {
+	old := folder + ".md"
+	if !state.IsFile(old) {
+		return nil
+	}
+
+	target := filepath.Join(folder, filepath.Base(old))
+	if state.Exists(target) {
+		msg := fmt.Sprintf("%s is no longer read, and %s already exists.", old, target)
+		s.warnings = append(s.warnings, msg)
+
+		return nil
+	}
+
+	s.changed = append(s.changed, target)
+
+	if s.preview {
+		return nil
+	}
+
+	if err := s.backup.Save(old); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		return fmt.Errorf("create lessons folder: %w", err)
+	}
+
+	if err := os.Rename(old, target); err != nil {
+		return fmt.Errorf("move old lessons: %w", err)
+	}
+
+	return nil
 }
 
 func (s *configSyncer) syncInstalledGuidance(p paths.Paths) (map[string]bool, error) {

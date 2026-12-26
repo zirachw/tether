@@ -21,7 +21,7 @@ Each archived file carries one of three scopes so machine-specific paths never c
 
 | Scope | Included by default | Contents |
 | --- | --- | --- |
-| `shared` | Yes | `convention.md`, `convention/`, `compact.md`, `lessons.md`, `config.toml`, `skills.toml`, `mcp.json`, and `skills/{private,public}/` |
+| `shared` | Yes | `convention.md`, `convention/`, `compact.md`, `lessons/`, `config.toml`, `skills.toml`, `mcp.json`, and `skills/{private,public}/` |
 | `machine_local` | No | `machine.md`, opted in with `--include-machine` |
 | `session` | No | Portable Claude and Codex JSONL transcripts, opted in with `--include-sessions` |
 

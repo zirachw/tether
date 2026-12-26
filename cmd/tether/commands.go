@@ -12,6 +12,7 @@ import (
 	"github.com/zirachw/tether/internal/config"
 	"github.com/zirachw/tether/internal/harnesses"
 	"github.com/zirachw/tether/internal/sessions"
+	"github.com/zirachw/tether/internal/state"
 	"github.com/zirachw/tether/internal/status"
 	"github.com/zirachw/tether/internal/system"
 	"github.com/zirachw/tether/internal/workspace"
@@ -564,7 +565,7 @@ func cmdCheck(env *cliEnv, args []string) (int, error) {
 	}
 
 	if *lessonsFlag {
-		return printLessonAudits(env), nil
+		return printLessonAudits(env)
 	}
 
 	targets := fs.Args()
@@ -599,12 +600,22 @@ func cmdCheck(env *cliEnv, args []string) (int, error) {
 	return 0, nil
 }
 
-func printLessonAudits(env *cliEnv) int {
-	audits := checks.AuditLessons(env.paths.TetherLessons(), env.cfg.Checks)
-	if len(audits) == 0 {
-		env.printf("lessons: no `## LNN Title` entries in %s\n", env.paths.TetherLessons())
+func printLessonAudits(env *cliEnv) (int, error) {
+	folder := env.paths.TetherLessons()
 
-		return 0
+	audits, err := checks.AuditLessons(folder, env.cfg.Checks)
+	if err != nil {
+		return 1, err
+	}
+
+	if old := folder + ".md"; state.IsFile(old) {
+		env.printf("lessons: `tether config` moves %s, which is no longer read\n", old)
+	}
+
+	if len(audits) == 0 {
+		env.printf("lessons: no cards such as `## L01 Title` in %s\n", folder)
+
+		return 0, nil
 	}
 
 	covered := 0
@@ -629,7 +640,7 @@ func printLessonAudits(env *cliEnv) int {
 
 	env.printf("lessons: %d of %d backed by an automated check\n", covered, len(audits))
 
-	return 0
+	return 0, nil
 }
 
 func promptChoose(env *cliEnv, items []sessions.ReviewItem) map[string]bool {
