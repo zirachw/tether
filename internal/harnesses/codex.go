@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -33,6 +34,17 @@ type codexRolloutState struct {
 	forkParent string
 	messages   []TranscriptMessage
 	tools      []string
+	unreadable string
+}
+
+type codexPart struct {
+	path string
+	end  int64
+}
+
+type codexHistoryBase struct {
+	RolloutID string `json:"thread_id"`
+	End       int64  `json:"end_byte_offset"`
 }
 
 type codexMeta struct {
@@ -70,6 +82,7 @@ var (
 		"codex_internal_context",
 		"external_codex_apps_open_page",
 	}
+	codexRolloutNameRe  = regexp.MustCompile(`^rollout-[\d-]+T[\d-]{8}-(?:[^_]+_)?([^_]+)\.jsonl$`)
 	codexAgentsHeaderRe = regexp.MustCompile(`^# AGENTS\.md instructions[^\n]*\s*`)
 	codexQuestionRe     = regexp.MustCompile(
 		`(?s)^<send_user_message_question_reply>(.*?)</send_user_message_question_reply>$`,
@@ -194,21 +207,136 @@ func loadCodexThreadNames(indexPath string) map[string]string {
 	return names
 }
 
-func parseCodexRollout(filePath string) (string, string, string, string, []TranscriptMessage) {
-	info, err := os.Stat(filePath)
-	if err != nil {
-		return "", "", "", "", nil
+func indexCodexRollouts(sessionsDir string) map[string]string {
+	byID := map[string]string{}
+	archivedDir := filepath.Join(filepath.Dir(sessionsDir), "archived_sessions")
+
+	for _, dir := range []string{sessionsDir, archivedDir} {
+		_ = filepath.WalkDir(dir, func(curr string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+
+			if m := codexRolloutNameRe.FindStringSubmatch(d.Name()); m != nil {
+				byID[m[1]] = curr
+			}
+
+			return nil
+		})
 	}
 
+	return byID
+}
+
+func readCodexHistoryBase(filePath string) (*codexHistoryBase, error) {
 	f, err := os.Open(filePath)
 	if err != nil {
-		return "", "", "", "", nil
+		return nil, err
 	}
 
 	defer func() { _ = f.Close() }()
 
+	line, err := bufio.NewReaderSize(f, 256*1024).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+
+	var rec struct {
+		Payload struct {
+			HistoryBase *codexHistoryBase `json:"history_base"`
+		} `json:"payload"`
+	}
+
+	if json.Unmarshal(line, &rec) != nil {
+		return nil, nil
+	}
+
+	return rec.Payload.HistoryBase, nil
+}
+
+func codexPartsOldestFirst(newest string, byID map[string]string) ([]codexPart, error) {
+	info, err := os.Stat(newest)
+	if err != nil {
+		return nil, err
+	}
+
+	parts := []codexPart{{path: newest, end: info.Size()}}
+	seen := map[string]bool{newest: true}
+
+	for {
+		base, err := readCodexHistoryBase(parts[len(parts)-1].path)
+		if err != nil {
+			return nil, err
+		}
+
+		if base == nil {
+			slices.Reverse(parts)
+
+			return parts, nil
+		}
+
+		earlier := byID[base.RolloutID]
+		if earlier == "" || seen[earlier] {
+			return nil, fmt.Errorf("find earlier part %s of %s", base.RolloutID, newest)
+		}
+
+		seen[earlier] = true
+		parts = append(parts, codexPart{path: earlier, end: base.End})
+	}
+}
+
+func parseCodexRollout(filePath string, byID map[string]string) (*codexRolloutState, error) {
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return nil, err
+	}
+
 	st := &codexRolloutState{fallbackTS: UTCISO(info.ModTime().UTC()), firstLine: true}
-	reader := bufio.NewReaderSize(f, 256*1024)
+
+	parts, partsErr := codexPartsOldestFirst(filePath, byID)
+	if partsErr != nil {
+		parts = []codexPart{{path: filePath, end: info.Size()}}
+	}
+
+	for _, part := range parts {
+		if err := st.consumePart(part); err != nil {
+			partsErr = err
+		}
+	}
+
+	if partsErr != nil {
+		st.messages = nil
+		st.unreadable = "a part of this chat is missing or cannot be read"
+	}
+
+	return st, nil
+}
+
+func (st *codexRolloutState) firstTime() string {
+	if len(st.messages) == 0 {
+		return st.fallbackTS
+	}
+
+	return st.messages[0].CreatedAt
+}
+
+func (st *codexRolloutState) lastTime() string {
+	if len(st.messages) == 0 {
+		return st.fallbackTS
+	}
+
+	return st.messages[len(st.messages)-1].CreatedAt
+}
+
+func (st *codexRolloutState) consumePart(part codexPart) error {
+	f, err := os.Open(part.path)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	reader := bufio.NewReaderSize(io.LimitReader(f, part.end), 256*1024)
 
 	for {
 		lineBytes, readErr := reader.ReadBytes('\n')
@@ -216,12 +344,14 @@ func parseCodexRollout(filePath string) (string, string, string, string, []Trans
 			st.consumeLine(lineBytes)
 		}
 
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+
 		if readErr != nil {
-			break
+			return readErr
 		}
 	}
-
-	return st.threadID, st.cwd, st.model, st.forkParent, st.messages
 }
 
 func (st *codexRolloutState) consumeLine(lineBytes []byte) {
@@ -467,7 +597,7 @@ func LoadCodexSessions(
 
 	names := loadCodexThreadNames(filepath.Join(filepath.Dir(sessionsDir), "session_index.jsonl"))
 	if metaByID, hasDB := loadCodexStateMeta(ctx, stateDB); hasDB {
-		return loadCodexFromDB(metaByID, names, models)
+		return loadCodexFromDB(metaByID, indexCodexRollouts(sessionsDir), names, models)
 	}
 
 	return loadCodexFromRollouts(sessionsDir, names, models)
@@ -475,6 +605,7 @@ func LoadCodexSessions(
 
 func loadCodexFromDB(
 	metaByID map[string]codexMeta,
+	byID map[string]string,
 	names map[string]string,
 	models config.ModelsConfig,
 ) []NormalizedSession {
@@ -482,14 +613,16 @@ func loadCodexFromDB(
 
 	for _, id := range slices.Sorted(maps.Keys(metaByID)) {
 		m := metaByID[id]
-		if _, err := os.Stat(m.rolloutPath); err != nil {
+
+		st, err := parseCodexRollout(m.rolloutPath, byID)
+		if err != nil {
 			continue
 		}
 
-		_, parsedCWD, parsedModel, forkParent, messages := parseCodexRollout(m.rolloutPath)
-		cwd := paths.PlainPath(firstNonEmpty(m.cwd, parsedCWD))
+		messages := st.messages
+		cwd := paths.PlainPath(firstNonEmpty(m.cwd, st.cwd))
 
-		if cwd == "" || len(messages) == 0 {
+		if cwd == "" || (len(messages) == 0 && st.unreadable == "") {
 			continue
 		}
 
@@ -504,12 +637,13 @@ func loadCodexFromDB(
 			NativeID:           id,
 			CWD:                cwd,
 			Title:              firstTitleLine(title),
-			Model:              firstNonEmpty(m.model, parsedModel, models.CodexDefault),
-			CreatedAt:          isoFromEpoch(m.createdAt, messages[0].CreatedAt),
-			UpdatedAt:          isoFromEpoch(m.updatedAt, messages[len(messages)-1].CreatedAt),
+			Model:              firstNonEmpty(m.model, st.model, models.CodexDefault),
+			CreatedAt:          isoFromEpoch(m.createdAt, st.firstTime()),
+			UpdatedAt:          isoFromEpoch(m.updatedAt, st.lastTime()),
 			Messages:           messages,
-			ForkedFromNativeID: forkParent,
+			ForkedFromNativeID: st.forkParent,
 			Archived:           m.archived,
+			Unreadable:         st.unreadable,
 		})
 	}
 
@@ -532,34 +666,42 @@ func loadCodexFromRollouts(
 	})
 
 	sort.Strings(rollouts)
+	slices.Reverse(rollouts)
 
 	var sessions []NormalizedSession
+
+	byID := indexCodexRollouts(sessionsDir)
 
 	seen := map[string]bool{}
 
 	for _, rollout := range rollouts {
-		threadID, cwd, model, forkParent, messages := parseCodexRollout(rollout)
-		if threadID == "" || seen[threadID] || cwd == "" || len(messages) == 0 {
+		st, err := parseCodexRollout(rollout, byID)
+		if err != nil || st.threadID == "" || seen[st.threadID] || st.cwd == "" {
 			continue
 		}
 
-		title := strings.TrimSpace(names[threadID])
-		if title == "" {
-			title = firstUserMessageText(messages)
+		if len(st.messages) == 0 && st.unreadable == "" {
+			continue
 		}
 
-		seen[threadID] = true
+		title := strings.TrimSpace(names[st.threadID])
+		if title == "" {
+			title = firstUserMessageText(st.messages)
+		}
+
+		seen[st.threadID] = true
 		sessions = append(sessions, NormalizedSession{
 			Driver:             "codex",
 			ProviderInstanceID: "codex",
-			NativeID:           threadID,
-			CWD:                cwd,
+			NativeID:           st.threadID,
+			CWD:                st.cwd,
 			Title:              firstTitleLine(title),
-			Model:              firstNonEmpty(model, models.CodexDefault),
-			CreatedAt:          messages[0].CreatedAt,
-			UpdatedAt:          messages[len(messages)-1].CreatedAt,
-			Messages:           messages,
-			ForkedFromNativeID: forkParent,
+			Model:              firstNonEmpty(st.model, models.CodexDefault),
+			CreatedAt:          st.firstTime(),
+			UpdatedAt:          st.lastTime(),
+			Messages:           st.messages,
+			ForkedFromNativeID: st.forkParent,
+			Unreadable:         st.unreadable,
 		})
 	}
 

@@ -92,6 +92,7 @@ Tether records each shared copy in `share-sync.json` inside its state directory 
 - An uncontinued copy updates automatically when the original grows, and stays hidden in T3 Code so the chat does not appear twice.
 - A copy that you continue in the target harness becomes an independent chat, is never overwritten by later shares, and links to the original as a fork in T3 Code.
 - Messages carry over with an origin note, and tool calls become short step notes. Thinking blocks and images are omitted.
+- A long Codex chat is stored in several files. Tether reads all of them, and it reports the chat as `failed` when one is missing, so you never get an incomplete copy.
 - Antigravity has no import command, so Tether writes a new `conversations/*.db` file and its row in the chat list. Antigravity must be closed, and the chat list is backed up first. The copy uses no model quota. This format is not documented and was checked with version `1.6.1`, so try one chat first after an Antigravity update.
 
 ### 5. How Delete, Archive, and Resurrect Work

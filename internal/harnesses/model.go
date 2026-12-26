@@ -30,6 +30,7 @@ type NormalizedSession struct {
 	ForkedFromNativeID string              `json:"forked_from_native_id,omitempty"`
 	ForkedFromDriver   string              `json:"forked_from_driver,omitempty"`
 	Archived           bool                `json:"archived,omitempty"`
+	Unreadable         string              `json:"unreadable,omitempty"`
 }
 
 type RenderedMessage struct {

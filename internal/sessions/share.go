@@ -279,7 +279,11 @@ func SelectSessions(
 	var chosen []harnesses.NormalizedSession
 
 	for _, session := range sessions {
-		if len(session.Messages) == 0 || !drivers[session.Driver] || session.Archived {
+		if len(session.Messages) == 0 && session.Unreadable == "" {
+			continue
+		}
+
+		if !drivers[session.Driver] || session.Archived {
 			continue
 		}
 
@@ -289,22 +293,25 @@ func SelectSessions(
 			continue
 		}
 
-		lastTS := session.Messages[len(session.Messages)-1].CreatedAt
-
-		last := harnesses.ParseISO(lastTS, harnesses.EpochTime)
+		last := harnesses.ParseISO(lastMessageTime(session), harnesses.EpochTime)
 		if !last.Before(cutoff) {
 			chosen = append(chosen, session)
 		}
 	}
 
 	sort.Slice(chosen, func(i, j int) bool {
-		li := chosen[i].Messages[len(chosen[i].Messages)-1].CreatedAt
-		lj := chosen[j].Messages[len(chosen[j].Messages)-1].CreatedAt
-
-		return li > lj
+		return lastMessageTime(chosen[i]) > lastMessageTime(chosen[j])
 	})
 
 	return chosen
+}
+
+func lastMessageTime(session harnesses.NormalizedSession) string {
+	if len(session.Messages) == 0 {
+		return session.UpdatedAt
+	}
+
+	return session.Messages[len(session.Messages)-1].CreatedAt
 }
 
 func PlanShare(
@@ -362,6 +369,12 @@ func planOneShare(
 	live map[copyLookupKey]harnesses.NormalizedSession,
 	byCodex map[string]string,
 ) SharePlan {
+	if session.Unreadable != "" {
+		return SharePlan{
+			Status: "failed", Target: name, Session: session, Detail: session.Unreadable,
+		}
+	}
+
 	ids := append([]string{session.NativeID}, session.PriorNativeIDs...)
 
 	var copyPtr *ChatCopy
@@ -774,6 +787,14 @@ func buildT3SharePlans(
 	for _, key := range order {
 		session := wanted[key]
 		act, ok := planned[key]
+
+		if session.Unreadable != "" {
+			plans = append(plans, SharePlan{
+				Status: "failed", Target: "t3", Session: session, Detail: session.Unreadable,
+			})
+
+			continue
+		}
 
 		if !ok {
 			plans = append(plans, SharePlan{
