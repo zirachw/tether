@@ -151,11 +151,14 @@ func RenderTexts(session harnesses.NormalizedSession) []harnesses.RenderedMessag
 		return rendered
 	}
 
-	if session.Messages[0].Role != "user" {
+	opening := session.Messages[0]
+	noteFirst := opening.Role != "user" || len(opening.Tools) > 0
+
+	if noteFirst {
 		rendered = append(rendered, harnesses.RenderedMessage{
 			Role:      "user",
 			Text:      note,
-			CreatedAt: session.Messages[0].CreatedAt,
+			CreatedAt: opening.CreatedAt,
 		})
 	}
 
@@ -173,7 +176,7 @@ func RenderTexts(session harnesses.NormalizedSession) []harnesses.RenderedMessag
 			})
 		}
 
-		if idx == 0 && msg.Role == "user" {
+		if idx == 0 && !noteFirst {
 			text = text + "\n\n" + note
 		}
 
