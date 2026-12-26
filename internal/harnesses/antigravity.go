@@ -298,8 +298,8 @@ func applyBrainLine(
 }
 
 func firstBrainToolArg(args map[string]any) string {
-	for k, v := range args {
-		if k != "toolSummary" && v != nil {
+	for _, k := range slices.Sorted(maps.Keys(args)) {
+		if v := args[k]; k != "toolSummary" && v != nil {
 			return strings.Trim(fmt.Sprint(v), `"`)
 		}
 	}

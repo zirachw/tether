@@ -59,6 +59,14 @@ func CreateAgyRoot(
 	ExecSQL(t, convDB, "INSERT OR REPLACE INTO steps VALUES (?, ?)", steps, title)
 }
 
+func WriteAgyTranscript(t *testing.T, rootDir string, cid string, lines ...string) {
+	t.Helper()
+
+	WriteFile(t, filepath.Join(
+		rootDir, "brain", cid, ".system_generated", "logs", "transcript.jsonl",
+	), Dedent(lines...))
+}
+
 func ContinueAgyChat(t *testing.T, rootDir string, cid string, step int, text string) {
 	t.Helper()
 

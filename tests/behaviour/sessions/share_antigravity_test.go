@@ -51,6 +51,34 @@ func TestShareCopiesCodexToAntigravity(t *testing.T) {
 	}
 }
 
+func TestUnchangedAntigravityChatIsCopiedOnce(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	ctx := context.Background()
+
+	harness.CreateAgyRoot(
+		t, p.AntigravityData(), "agy-1", "Fruit", 3, "2026-12-19T10:00:00Z", "/work/alpha",
+	)
+	harness.WriteAgyTranscript(
+		t, p.AntigravityData(), "agy-1",
+		`{"type":"USER_INPUT","step_index":0,"content":"Remember PINEAPPLE"}`,
+		`{"type":"PLANNER_RESPONSE","step_index":1,"tool_calls":[{"name":"run_command",`+
+			`"args":{"A":"one","B":"two","C":"three","D":"four","E":"five","F":"six"}}]}`,
+		`{"type":"PLANNER_RESPONSE","step_index":2,"response":"Noted PINEAPPLE"}`,
+	)
+
+	for round, want := range []string{"copy", "skip", "skip", "skip", "skip", "skip"} {
+		all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+		chosen := harness.SelectSessions(p, all, []string{"antigravity"}, nil)
+		plans := harness.PlanShare(p, all, chosen, []string{"claude"})
+
+		done, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil)
+		if err != nil || len(done) != 1 || done[0].Status != want {
+			t.Fatalf("share %d of unchanged chat: got %+v (%v), want %s", round+1, done, err, want)
+		}
+	}
+}
+
 func TestShareLeavesRunningAntigravityUntouched(t *testing.T) {
 	env := harness.NewEnv(t)
 	p := env.Paths
