@@ -8,6 +8,6 @@ type (
 	LessonAudit = checks.LessonAudit
 )
 
-func AuditLessons(path string, cfg ChecksConfig) []LessonAudit {
-	return checks.AuditLessons(path, cfg)
+func AuditLessons(folder string, cfg ChecksConfig) ([]LessonAudit, error) {
+	return checks.AuditLessons(folder, cfg)
 }

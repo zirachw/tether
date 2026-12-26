@@ -1,7 +1,11 @@
 package checks
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -24,7 +28,7 @@ type LessonAudit struct {
 const caughtByPrefix = "**Caught by**"
 
 var (
-	lessonHeadingRe = regexp.MustCompile(`^##\s+(L\d+)\s+(.+?)\s*$`)
+	lessonHeadingRe = regexp.MustCompile(`^##\s+([A-Z]\d+)\s+(.+?)\s*$`)
 	checkNameRe     = regexp.MustCompile("`([^`]+)`")
 
 	knownExternalGates = map[string]bool{
@@ -94,7 +98,12 @@ func ParseLessons(filePath string) []LessonEntry {
 	return entries
 }
 
-func AuditLessons(filePath string, cfg config.ChecksConfig) []LessonAudit {
+func AuditLessons(folder string, cfg config.ChecksConfig) ([]LessonAudit, error) {
+	files, err := os.ReadDir(folder)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("list lessons: %w", err)
+	}
+
 	pool := make(map[string]bool, len(knownExternalGates)+5)
 	for name := range knownExternalGates {
 		pool[name] = true
@@ -106,9 +115,17 @@ func AuditLessons(filePath string, cfg config.ChecksConfig) []LessonAudit {
 		}
 	}
 
+	var entries []LessonEntry
+
+	for _, file := range files {
+		if filepath.Ext(file.Name()) == ".md" {
+			entries = append(entries, ParseLessons(filepath.Join(folder, file.Name()))...)
+		}
+	}
+
 	var results []LessonAudit
 
-	for _, entry := range ParseLessons(filePath) {
+	for _, entry := range entries {
 		var auto []string
 
 		var manual []string
@@ -128,5 +145,5 @@ func AuditLessons(filePath string, cfg config.ChecksConfig) []LessonAudit {
 		})
 	}
 
-	return results
+	return results, nil
 }

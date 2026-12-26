@@ -21,7 +21,7 @@ Initialization creates six files and two skill directories inside `~/.tether/` (
 | --- | --- |
 | `convention.md` | Shared engineering rules mirrored to every detected harness |
 | `compact.md` | Template copied to `private/compact.md` for resuming after context compacts |
-| `lessons.md` | Short cards on habits to avoid, read by `tether check --lessons` |
+| `lessons/` | Short cards on habits to avoid, read by `tether check --lessons`. It starts with `habits.md`, and each further `.md` file is read as well |
 | `config.toml` | Hook profile, custom command-gate rules, default models, sync options, AST checks |
 | `skills.toml` | Inventory documenting your `[public.*]` and `[private.*]` skills |
 | `mcp.json` | Canonical MCP server entries using `${ENV_VAR}` placeholders instead of raw tokens |
@@ -157,7 +157,7 @@ Keep `HOOKS=safety` during normal coding so fast safety rules run immediately wh
 
 ### Milestone Checks and Lesson Audits
 
-Inspect active AST rules, audit which anti-patterns in `lessons.md` have automated coverage, and run checks once a milestone is complete.
+Inspect active AST rules, audit which anti-patterns in `lessons/` have automated coverage, and run checks once a milestone is complete.
 
 ```bash
 go run ./cmd/tether check --list
@@ -167,7 +167,7 @@ make test
 make lint
 ```
 
-The lessons audit reads `~/.tether/lessons.md` and lists cards with a `## L01 Title` heading and the check names on their `**Caught by**` line.
+The lessons audit reads every `.md` file in `~/.tether/lessons/` and lists cards with a heading such as `## L01 Title`, whose letter is free, and the check names on their `**Caught by**` line. Tether once kept them in one `lessons.md`, and `tether config` moves that file into the folder after a backup.
 
 Run only added and affected tests locally while iterating, and let CI run the full cross-OS matrix.
 

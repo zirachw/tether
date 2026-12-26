@@ -61,7 +61,7 @@ tether config --preview
 
 ## 3. Sync Workspace Files
 
-Edit canonical files inside `~/.tether/` (`convention.md`, `lessons.md`, `config.toml`, `skills.toml`, `mcp.json`, and `skills/{private,public}/`), never inside harness copies.
+Edit canonical files inside `~/.tether/` (`convention.md`, `lessons/`, `config.toml`, `skills.toml`, `mcp.json`, and `skills/{private,public}/`), never inside harness copies.
 
 - Apply rules and hooks with `tether config --hooks safety` (use `off` or `full` only when asked).
 - Sync shared skills with `tether skills`, or pull newer harness edits back into `~/.tether/skills/` with `tether skills --pull`.

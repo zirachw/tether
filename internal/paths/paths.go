@@ -174,7 +174,7 @@ func (p Paths) TetherPublicSkills() string  { return filepath.Join(p.TetherSkill
 func (p Paths) TetherConfig() string        { return filepath.Join(p.TetherHome, "config.toml") }
 func (p Paths) TetherSkillsCatalog() string { return filepath.Join(p.TetherHome, "skills.toml") }
 func (p Paths) TetherMCP() string           { return filepath.Join(p.TetherHome, "mcp.json") }
-func (p Paths) TetherLessons() string       { return filepath.Join(p.TetherHome, "lessons.md") }
+func (p Paths) TetherLessons() string       { return filepath.Join(p.TetherHome, "lessons") }
 func (p Paths) ClaudeProjects() string      { return filepath.Join(p.ClaudeHome, "projects") }
 func (p Paths) ClaudeSkills() string        { return filepath.Join(p.ClaudeHome, "skills") }
 func (p Paths) ClaudeSettings() string      { return filepath.Join(p.ClaudeHome, "settings.json") }
