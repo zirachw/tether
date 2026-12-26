@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zirachw/tether/internal/harnesses"
@@ -68,6 +69,19 @@ func WriteClaudeTranscript(
 			"timestamp":  ts,
 			"message":    payload,
 		})
+
+		if mode, queued := strings.CutPrefix(role, "queued "); queued {
+			b, _ = json.Marshal(map[string]any{
+				"type":      "attachment",
+				"sessionId": sessionID,
+				"uuid":      sessionID + "-m-" + string(rune('a'+idx)),
+				"timestamp": ts,
+				"attachment": map[string]any{
+					"type": "queued_command", "commandMode": mode, "prompt": text,
+				},
+			})
+		}
+
 		lines = append(lines, string(b))
 	}
 
