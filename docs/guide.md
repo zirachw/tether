@@ -70,7 +70,7 @@ Use interactive mode when you want to review and approve individual Claude Deskt
 make choose-sessions
 ```
 
-If Claude Desktop, Antigravity, or T3 Code is still running, Tether asks before closing it in an interactive shell and exits unchanged in non-interactive shells. Every live database or sidebar write creates a timestamped backup first, and each kind keeps the newest `backup_keep` ones (5 by default).
+If Claude Desktop, Antigravity, or T3 Code is still running, Tether asks before closing it in an interactive shell and exits unchanged in non-interactive shells. Every live database or sidebar write creates a timestamped backup first, and each kind keeps the newest `backup_keep` ones (5 by default). T3 Code keeps at most 2, since each one holds its whole database.
 
 ### 4. Share Chats Across Harnesses
 

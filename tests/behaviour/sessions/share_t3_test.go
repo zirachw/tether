@@ -234,6 +234,29 @@ func TestShareSaysWhatItIsDoing(t *testing.T) {
 	}
 }
 
+func TestT3KeepsTwoNewestBackups(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	harness.CreateT3DB(t, p.T3DB(), "proj-alpha", "/work/alpha")
+	writeMovableChat(t, env, "/work/alpha")
+
+	for _, day := range []string{"20260101", "20260102", "20260103"} {
+		old := filepath.Join(p.T3Backups(), "statev2-"+day+"-120000", "statev2.sqlite")
+		harness.WriteFile(t, old, day)
+	}
+
+	if _, err := harness.SyncT3Code(
+		context.Background(), p, env.Sys, env.Cfg, false, nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, _ := filepath.Glob(filepath.Join(p.T3Backups(), "statev2-*"))
+	if len(kept) != 2 || filepath.Base(kept[0]) != "statev2-20260103-120000" {
+		t.Fatalf("got backups %v, want new one and the one from 3 January", kept)
+	}
+}
+
 func noCommand(string) []string { return nil }
 
 func writeChatInRealFolder(t *testing.T, env *harness.Env, id string, name string) string {

@@ -48,6 +48,9 @@ type syncContext struct {
 	approvedKeys    map[string]bool
 }
 
+// Each backup holds the whole database, which can take hundreds of megabytes
+const maxBackups = 2
+
 func (a Action) Key() string {
 	return fmt.Sprintf("t3:%s:%s:%s", a.Kind, a.Driver, a.NativeID)
 }
@@ -133,7 +136,7 @@ func SyncWithBackup(
 			return nil, fmt.Errorf("backup t3 sqlite: %w", err)
 		}
 
-		_ = state.PruneBackups(p.T3Backups(), "statev2", opts.BackupKeep)
+		_ = state.PruneBackups(p.T3Backups(), "statev2", min(opts.BackupKeep, maxBackups))
 	}
 
 	return syncSessionsToDB(ctx, p, sessions, opts)
