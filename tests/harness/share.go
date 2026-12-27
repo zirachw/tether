@@ -58,6 +58,7 @@ func ShareToT3(
 	cfg TetherConfig,
 	chosen []NormalizedChat,
 	preview bool,
+	find sessions.CommandFinder,
 ) ([]SharePlan, error) {
-	return sessions.ShareToT3(ctx, p, sys, cfg, chosen, preview, nil)
+	return sessions.ShareToT3(ctx, p, sys, cfg, chosen, preview, find, nil)
 }

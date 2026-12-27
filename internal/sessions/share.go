@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zirachw/tether/internal/aggregators/t3code"
 	"github.com/zirachw/tether/internal/config"
 	"github.com/zirachw/tether/internal/harnesses"
 	"github.com/zirachw/tether/internal/paths"
@@ -771,9 +772,15 @@ func ShareToT3(
 	cfg config.TetherConfig,
 	chosen []harnesses.NormalizedSession,
 	preview bool,
+	find CommandFinder,
 	prompt system.PromptFunc,
 ) ([]SharePlan, error) {
 	wanted, order := indexChosenSessions(chosen)
+
+	added, err := addT3Projects(ctx, p, sys, cfg, chosen, preview, find, prompt)
+	if err != nil {
+		return nil, err
+	}
 
 	allPlanned, err := SyncT3Code(ctx, p, sys, cfg, true, nil, nil, nil, prompt)
 	if err != nil {
@@ -800,7 +807,87 @@ func ShareToT3(
 		}
 	}
 
-	return buildT3SharePlans(order, wanted, planned), nil
+	plans := buildT3SharePlans(order, wanted, planned)
+	explainT3Projects(plans, added, preview)
+
+	return plans, nil
+}
+
+func addT3Projects(
+	ctx context.Context,
+	p paths.Paths,
+	sys system.Adapter,
+	cfg config.TetherConfig,
+	chosen []harnesses.NormalizedSession,
+	preview bool,
+	find CommandFinder,
+	prompt system.PromptFunc,
+) (map[string]string, error) {
+	if find == nil {
+		find = DefaultFindCommand
+	}
+
+	command := find("t3")
+	if len(command) == 0 {
+		return nil, nil
+	}
+
+	var folders []string
+
+	for _, session := range chosen {
+		if session.Unreadable == "" {
+			folders = append(folders, session.CWD)
+		}
+	}
+
+	missing, err := t3code.FoldersWithoutProject(ctx, p, folders, cfg.Sync.T3MatchSubfolders)
+	if err != nil {
+		return nil, err
+	}
+
+	refused := map[string]string{}
+
+	if !preview {
+		refused, err = t3code.AddProjects(ctx, p, sys, missing, command, prompt)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Each new project with the reason why T3 Code refused it, if it did
+	added := map[string]string{}
+	for _, folder := range missing {
+		added[paths.NormalizeFSPath(folder, "")] = refused[folder]
+	}
+
+	return added, nil
+}
+
+func explainT3Projects(
+	plans []SharePlan,
+	added map[string]string,
+	preview bool,
+) {
+	for i := range plans {
+		plan := &plans[i]
+		folder := plan.Session.CWD
+
+		refused, isNew := added[paths.NormalizeFSPath(folder, "")]
+		if plan.Status != "skip" || !isNew {
+			continue
+		}
+
+		switch {
+		case preview:
+			plan.Status = "copy"
+			plan.Detail = fmt.Sprintf(
+				"%d messages, with a new project for %s", len(plan.Session.Messages), folder,
+			)
+		case refused != "":
+			plan.Status = "failed"
+			plan.Detail = refused
+		}
+	}
 }
 
 func indexChosenSessions(

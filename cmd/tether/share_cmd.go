@@ -228,7 +228,7 @@ func executeSharePlans(
 
 	if wantT3 {
 		t3Plans, err := sessions.ShareToT3(
-			env.ctx, env.paths, env.sys, env.cfg, chosen, preview, env.prompt,
+			env.ctx, env.paths, env.sys, env.cfg, chosen, preview, nil, env.prompt,
 		)
 		if err != nil {
 			return 1, err

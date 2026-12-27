@@ -95,6 +95,7 @@ Tether records each shared copy in `share-sync.json` inside its state directory 
 - Messages carry over with an origin note, and tool calls become short step notes. Thinking blocks and images are omitted.
 - A long Codex chat is stored in several files. Tether reads all of them, and it reports the chat as `failed` when one is missing, so you never get an incomplete copy.
 - Antigravity has no import command, so Tether writes a new `conversations/*.db` file and its row in the chat list. Antigravity must be closed, and the chat list is backed up first. The copy uses no model quota. This format is not documented and was checked with version `1.6.1`, so try one chat first after an Antigravity update.
+- T3 Code sorts chats by project. When a chat's folder has no project yet, `tether share` adds one with T3 Code's own `t3 project add` command. It adds none for a whole drive or for a folder that no longer exists.
 
 ### 5. How Delete, Archive, and Resurrect Work
 
