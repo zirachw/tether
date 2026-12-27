@@ -170,12 +170,15 @@ func TestArchivedCodexChatIsArchivedInClaude(t *testing.T) {
 	})
 	harness.ArchiveCodexChat(t, p, id, "/work/alpha", "Old fruit")
 
-	all := harness.GatherSessions(ctx, p, env.Cfg, nil)
-	chosen := harness.SelectSessions(p, all, []string{"codex"}, nil)
-	plans := harness.PlanShare(p, all, chosen, []string{"claude"})
+	for _, want := range []string{"copy", "skip"} {
+		all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+		chosen := harness.SelectSessions(p, all, []string{"codex"}, nil)
+		plans := harness.PlanShare(p, all, chosen, []string{"claude"})
 
-	if _, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil); err != nil {
-		t.Fatal(err)
+		done, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil)
+		if err != nil || len(done) != 1 || done[0].Status != want {
+			t.Fatalf("got %+v (%v), want %s", done, err, want)
+		}
 	}
 
 	files, _ := filepath.Glob(filepath.Join(folder, "local_*.json"))

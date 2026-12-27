@@ -906,13 +906,19 @@ func verifyAndRecordCopy(
 		WrittenMark:  MarkWritten(plan.Texts),
 		CopyMark:     MarkSession(current),
 
-		WrittenFolder:   plan.Session.CWD,
-		WrittenTitle:    plan.Session.Title,
-		NoteTitle:       plan.Changes.NoteTitle,
-		WrittenArchived: plan.Session.Archived && (current.Archived || driver == "antigravity"),
+		WrittenFolder: plan.Session.CWD,
+		WrittenTitle:  plan.Session.Title,
+		NoteTitle:     plan.Changes.NoteTitle,
+		WrittenArchived: plan.Session.Archived &&
+			(current.Archived || !archivesWhileWriting(driver)),
 	}
 
 	return copyID
+}
+
+// Claude Desktop archives after all copies are written, and Antigravity only changes the name.
+func archivesWhileWriting(driver string) bool {
+	return driver == "codex" || driver == "opencode"
 }
 
 func forgetCopies(
