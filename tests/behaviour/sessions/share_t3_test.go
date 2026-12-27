@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/zirachw/tether/tests/harness"
@@ -191,6 +192,42 @@ func TestArchivedCodexChatIsArchivedInClaude(t *testing.T) {
 
 	if !found || len(files) != 2 {
 		t.Fatalf("got %d chats in Claude, want 2 with Old fruit archived", len(files))
+	}
+}
+
+func TestShareSaysWhatItIsDoing(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+
+	var said []string
+
+	ctx := harness.WithProgress(
+		context.Background(), func(text string) { said = append(said, text) },
+	)
+
+	harness.CreateAgyRoot(t, p.AntigravityData(), "", "", 0, "", "")
+	harness.CreateT3DB(t, p.T3DB(), "proj-alpha", "/work/alpha")
+	writeMovableChat(t, env, "/work/alpha")
+
+	all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+	chosen := harness.SelectSessions(p, all, nil, nil)
+	plans := harness.PlanShare(p, all, chosen, []string{"antigravity"})
+
+	if _, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := harness.ShareToT3(ctx, p, env.Sys, env.Cfg, chosen, false, noCommand); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		"Reading the chats in Claude", "Antigravity: 1 of 1, Fruit", "T3 Code: 1 done, Fruit",
+		"T3 Code: filling its list, 0 of 4 entries",
+	} {
+		if !slices.Contains(said, want) {
+			t.Fatalf("got %q, want %q in it", said, want)
+		}
 	}
 }
 

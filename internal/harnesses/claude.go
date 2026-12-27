@@ -3,6 +3,7 @@ package harnesses
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -19,6 +20,7 @@ import (
 	"github.com/zirachw/tether/internal/config"
 	"github.com/zirachw/tether/internal/paths"
 	"github.com/zirachw/tether/internal/state"
+	"github.com/zirachw/tether/internal/system"
 )
 
 type ClaudeTranscript struct {
@@ -1213,10 +1215,17 @@ func buildClaudeRecord(
 	}
 }
 
-func WriteClaude(p paths.Paths, jobs []ShareJob, backup *state.RunBackup) []WriteResult {
+func WriteClaude(
+	ctx context.Context,
+	p paths.Paths,
+	jobs []ShareJob,
+	backup *state.RunBackup,
+) []WriteResult {
 	results := make([]WriteResult, 0, len(jobs))
 
-	for _, job := range jobs {
+	for i, job := range jobs {
+		system.Progress(ctx, "Claude: %d of %d, %s", i+1, len(jobs), job.Session.Title)
+
 		copyID := job.CopyID
 		if copyID == "" {
 			copyID = RandomUUID()

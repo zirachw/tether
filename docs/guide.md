@@ -87,6 +87,8 @@ tether share --to all --preview
 make preview-share SHARE_FLAGS="--to all --days 7"
 ```
 
+While it works, `tether share` shows the passed time, the app, and the chat it is at, and it ends with the number of copied, updated, unchanged, and failed chats.
+
 Tether records each shared copy in `share-sync.json` inside its state directory so copies never multiply or overwrite active work.
 
 - An uncontinued copy updates automatically when the original grows, and stays hidden in T3 Code so the chat does not appear twice.

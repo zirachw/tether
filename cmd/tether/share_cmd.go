@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/zirachw/tether/internal/harnesses"
 	"github.com/zirachw/tether/internal/sessions"
@@ -42,6 +43,7 @@ func cmdShare(env *cliEnv, args []string) (int, error) {
 		return 1, fmt.Errorf("share: pass --from or --days, and --to, outside an interactive shell")
 	}
 
+	env.ctx = system.WithProgress(env.ctx, timedProgress(env))
 	gathered := sessions.Gather(env.ctx, env.paths, env.cfg, nil, nil)
 	chosen := sessions.SelectSessions(env.paths, gathered, sources, daysPtr)
 
@@ -219,6 +221,7 @@ func executeSharePlans(
 	}
 
 	plans := sessions.PlanShare(env.paths, gathered, chosen, apps)
+	reportSharePlan(env, plans, len(chosen))
 
 	if !preview {
 		var err error
@@ -232,6 +235,8 @@ func executeSharePlans(
 	}
 
 	if wantT3 {
+		system.Progress(env.ctx, "T3 Code: comparing its chats, which reads all apps again")
+
 		t3Plans, err := sessions.ShareToT3(
 			env.ctx, env.paths, env.sys, env.cfg, chosen, preview, nil, env.prompt,
 		)
@@ -245,10 +250,48 @@ func executeSharePlans(
 	return printSharePlans(env, plans, preview), nil
 }
 
-func printSharePlans(env *cliEnv, plans []sessions.SharePlan, preview bool) int {
-	failed := false
+func timedProgress(env *cliEnv) func(string) {
+	started := time.Now()
+
+	return func(text string) {
+		passed := int(time.Since(started).Seconds())
+		env.printf("[%d:%02d] %s\n", passed/60, passed%60, text)
+	}
+}
+
+func reportSharePlan(env *cliEnv, plans []sessions.SharePlan, chats int) {
+	open := map[string]int{}
+	same := 0
 
 	for _, plan := range plans {
+		if plan.Status == "copy" || plan.Status == "update" {
+			open[plan.Target]++
+		} else {
+			same++
+		}
+	}
+
+	parts := []string{fmt.Sprintf("%d chats found", chats)}
+
+	for _, name := range sessions.ShareTargetOrder {
+		if open[name] > 0 {
+			parts = append(parts, fmt.Sprintf("%d for %s", open[name], name))
+		}
+	}
+
+	if same > 0 {
+		parts = append(parts, fmt.Sprintf("%d already up to date", same))
+	}
+
+	system.Progress(env.ctx, "%s", strings.Join(parts, ", "))
+}
+
+func printSharePlans(env *cliEnv, plans []sessions.SharePlan, preview bool) int {
+	failed := false
+	counts := map[string]int{}
+
+	for _, plan := range plans {
+		counts[plan.Status]++
 		origin := sessions.AppLabels[plan.Session.Driver]
 		env.printf(
 			"share: %-7s %s -> %-9s %s\n",
@@ -260,6 +303,11 @@ func printSharePlans(env *cliEnv, plans []sessions.SharePlan, preview bool) int 
 			failed = true
 		}
 	}
+
+	env.printf(
+		"share: %d copied, %d updated, %d already up to date, %d failed\n",
+		counts["copy"], counts["update"], counts["skip"], counts["failed"],
+	)
 
 	if preview {
 		env.println("share: preview only, nothing was written")

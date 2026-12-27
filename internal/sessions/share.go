@@ -100,13 +100,13 @@ var (
 		"claude": {
 			Driver: "claudeAgent",
 			Write: func(
-				_ context.Context,
+				ctx context.Context,
 				p paths.Paths,
 				jobs []harnesses.ShareJob,
 				_ []string,
 				backup *state.RunBackup,
 			) ([]harnesses.WriteResult, error) {
-				return harnesses.WriteClaude(p, jobs, backup), nil
+				return harnesses.WriteClaude(ctx, p, jobs, backup), nil
 			},
 		},
 		"codex": {
@@ -806,6 +806,9 @@ func recordCopies(
 	results []harnesses.WriteResult,
 ) []string {
 	driver := shareTargets[name].Driver
+
+	system.Progress(ctx, "%s: reading the copies back to check them", AppLabels[driver])
+
 	found := indexSessionsByID(Gather(ctx, p, cfg, []string{name}, nil))
 	copies := loadCopyIndex(p)
 

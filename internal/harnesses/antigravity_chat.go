@@ -17,6 +17,7 @@ import (
 	"github.com/zirachw/tether/internal/paths"
 	"github.com/zirachw/tether/internal/sqlite"
 	"github.com/zirachw/tether/internal/state"
+	"github.com/zirachw/tether/internal/system"
 )
 
 type wireField struct {
@@ -281,7 +282,9 @@ func WriteAntigravity(
 
 	results := make([]WriteResult, 0, len(jobs))
 
-	for _, job := range jobs {
+	for i, job := range jobs {
+		system.Progress(ctx, "Antigravity: %d of %d, %s", i+1, len(jobs), job.Session.Title)
+
 		copyID := firstNonEmpty(job.CopyID, RandomUUID())
 
 		if err := writeAgyChat(ctx, root, copyID, job, backup); err != nil {
