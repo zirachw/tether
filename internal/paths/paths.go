@@ -250,6 +250,20 @@ func (p Paths) T3AntigravityACPDirs() []string {
 	return dirs
 }
 
+// NearestFolder returns the folder itself or the closest parent inside home that still exists.
+func NearestFolder(folder string, home string) string {
+	for current := filepath.Clean(folder); ; current = filepath.Dir(current) {
+		rel, err := filepath.Rel(home, current)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			return ""
+		}
+
+		if info, err := os.Stat(current); err == nil && info.IsDir() {
+			return current
+		}
+	}
+}
+
 func NormalizeFSPath(raw string, systemName string) string {
 	targetOS := systemName
 	if targetOS == "" {

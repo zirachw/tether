@@ -19,12 +19,13 @@ const (
 	shellSpecials     = "&|<>^%!\""
 )
 
-func FoldersWithoutProject(
+// MissingProjects maps the folder of a chat to the project that T3 Code needs for it.
+func MissingProjects(
 	ctx context.Context,
 	p paths.Paths,
 	folders []string,
 	matchSubfolders bool,
-) ([]string, error) {
+) (map[string]string, error) {
 	if _, err := os.Stat(p.T3DB()); err != nil {
 		return nil, nil
 	}
@@ -41,34 +42,43 @@ func FoldersWithoutProject(
 		return nil, err
 	}
 
-	var missing []string
-
-	seen := map[string]bool{}
+	missing := map[string]string{}
 
 	for _, folder := range folders {
-		norm := paths.NormalizeFSPath(folder, p.SystemName)
-		if seen[norm] || !canBeProject(folder) {
+		if _, _, ok := matchProject(folder, projects, p.SystemName, matchSubfolders); ok {
 			continue
 		}
 
-		seen[norm] = true
-
-		if _, _, ok := matchProject(folder, projects, p.SystemName, matchSubfolders); !ok {
-			missing = append(missing, folder)
+		if canBeProject(folder) {
+			missing[folder] = folder
+		} else if parent := remainingParent(folder, p.Home); matchSubfolders && parent != "" {
+			missing[folder] = parent
 		}
 	}
 
 	return missing, nil
 }
 
-// A whole drive is no project, and the t3 command is a batch file on Windows.
+// A lost folder leaves its chats to the nearest parent, but a folder like Documents is too wide.
+func remainingParent(folder string, home string) string {
+	parent := paths.NearestFolder(folder, home)
+	rel, err := filepath.Rel(home, parent)
+
+	if parent == "" || err != nil || !strings.ContainsRune(rel, filepath.Separator) ||
+		!canBeProject(parent) {
+		return ""
+	}
+
+	return parent
+}
+
+// The t3 command is a batch file on Windows, so a name with shell characters is not passed to it.
 func canBeProject(folder string) bool {
-	clean := filepath.Clean(folder)
-	if filepath.Dir(clean) == clean || strings.ContainsAny(folder, shellSpecials) {
+	if strings.ContainsAny(folder, shellSpecials) {
 		return false
 	}
 
-	info, err := os.Stat(clean)
+	info, err := os.Stat(filepath.Clean(folder))
 
 	return err == nil && info.IsDir()
 }

@@ -1142,15 +1142,10 @@ func ClaudeRecords(job ShareJob, copyID string) (string, error) {
 
 	var parent any
 
-	latest := EpochTime
+	times := RisingTimes(job.Texts)
 
 	for idx, item := range job.Texts {
-		// Claude chats are read by time, and a message sent during a reply can carry an earlier one
-		if moment := ParseISO(item.CreatedAt, latest); moment.After(latest) {
-			latest = moment
-		}
-
-		item.CreatedAt = UTCISO(latest)
+		item.CreatedAt = times[idx]
 
 		recordID := StableUUID(copyID, idx)
 		rec := buildClaudeRecord(job.Session.CWD, copyID, model, parent, recordID, item)

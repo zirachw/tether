@@ -91,11 +91,15 @@ Tether records each shared copy in `share-sync.json` inside its state directory 
 
 - An uncontinued copy updates automatically when the original grows, and stays hidden in T3 Code so the chat does not appear twice.
 - When the original moves to another folder, its uncontinued copy moves along with the next share. Codex keeps the folder of a chat for good, so Tether backs up that copy, deletes it, and imports the chat again. A copy in Claude Desktop stays where the app has it.
+- The name and the archive state of a chat travel with it, also without new messages. Archived chats are shared too and arrive archived. Antigravity cannot archive, so the copy is named `[Archived] ...` there until the original is opened again.
+- When the folder of a chat no longer exists, its copy goes to the nearest parent folder that does, since Codex and OpenCode refuse such a chat.
+- Codex dates every imported message with the day of the import. Tether writes the original dates back into the copy after each import.
 - A copy that you continue in the target harness becomes an independent chat, is never overwritten by later shares, and links to the original as a fork in T3 Code.
 - Messages carry over with an origin note, and tool calls become short step notes. Thinking blocks and images are omitted.
 - A long Codex chat is stored in several files. Tether reads all of them, and it reports the chat as `failed` when one is missing, so you never get an incomplete copy.
 - Antigravity has no import command, so Tether writes a new `conversations/*.db` file and its row in the chat list. Antigravity must be closed, and the chat list is backed up first. The copy uses no model quota. This format is not documented and was checked with version `1.6.1`, so try one chat first after an Antigravity update.
-- T3 Code sorts chats by project. When a chat's folder has no project yet, `tether share` adds one with T3 Code's own `t3 project add` command. It adds none for a whole drive or for a folder that no longer exists.
+- T3 Code sorts chats by project. When a chat's folder has no project yet, `tether share` adds one with T3 Code's own `t3 project add` command. When the folder no longer exists, it takes the nearest parent that does, unless that is as wide as `Documents`. The project of a whole drive, such as `C:\`, takes only the chats of the drive itself, and none of its subfolders.
+- T3 Code does not search the files of a whole drive, and it has no setting for that. So the file search finds nothing in such a project. To search files, first move the thread to a project with a normal folder.
 
 ### 5. How Delete, Archive, and Resurrect Work
 

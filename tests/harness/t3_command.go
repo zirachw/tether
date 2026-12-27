@@ -53,3 +53,36 @@ func RunT3Command(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func QueryT3Projects(t *testing.T, dbPath string) []string {
+	t.Helper()
+
+	db, err := sqlite.OpenRO(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = db.Close() }()
+
+	rows, err := db.QueryContext(
+		context.Background(), "SELECT workspace_root FROM projection_projects",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var projects []string
+
+	for rows.Next() {
+		var root string
+		if err := rows.Scan(&root); err != nil {
+			t.Fatal(err)
+		}
+
+		projects = append(projects, root)
+	}
+
+	return projects
+}
