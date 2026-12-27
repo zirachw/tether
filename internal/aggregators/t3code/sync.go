@@ -30,6 +30,7 @@ type Action struct {
 type SyncOptions struct {
 	Preview         bool
 	MatchSubfolders bool
+	WithArchived    bool
 	BackupKeep      int
 	ApprovedKeys    map[string]bool
 	Prompt          system.PromptFunc
@@ -43,6 +44,7 @@ type syncContext struct {
 	systemName      string
 	dryRun          bool
 	matchSubfolders bool
+	withArchived    bool
 	approvedKeys    map[string]bool
 }
 
@@ -134,41 +136,28 @@ func SyncWithBackup(
 		_ = state.PruneBackups(p.T3Backups(), "statev2", opts.BackupKeep)
 	}
 
-	return SyncSessionsToDB(
-		ctx,
-		p.T3DB(),
-		sessions,
-		p.SystemName,
-		opts.Preview,
-		opts.MatchSubfolders,
-		opts.ApprovedKeys,
-		p.StateDir,
-	)
+	return syncSessionsToDB(ctx, p, sessions, opts)
 }
 
-func SyncSessionsToDB(
+func syncSessionsToDB(
 	ctx context.Context,
-	dbPath string,
+	p paths.Paths,
 	sessions []harnesses.NormalizedSession,
-	systemName string,
-	dryRun bool,
-	matchSubfolders bool,
-	approvedKeys map[string]bool,
-	stateDir string,
+	opts SyncOptions,
 ) ([]Action, error) {
-	db, err := openT3DB(dbPath, dryRun)
+	db, err := openT3DB(p.T3DB(), opts.Preview)
 	if err != nil {
 		return nil, err
 	}
 
 	defer func() { _ = db.Close() }()
 
-	sc, err := newSyncContext(ctx, db, systemName, dryRun, matchSubfolders, approvedKeys)
+	sc, err := newSyncContext(ctx, db, p.SystemName, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	seen := LoadSeen(stateDir)
+	seen := LoadSeen(p.StateDir)
 
 	actions, err := sc.archiveRemoved(ctx, sessions, seen)
 	if err != nil {
@@ -186,12 +175,12 @@ func SyncSessionsToDB(
 		}
 	}
 
-	if !dryRun {
+	if !opts.Preview {
 		if _, err := projectUnprojectedEvents(ctx, db); err != nil {
 			return nil, err
 		}
 
-		if err := saveSeen(stateDir, seen, sessions, sc.existing); err != nil {
+		if err := saveSeen(p.StateDir, seen, sessions, sc.existing); err != nil {
 			return nil, err
 		}
 	}
@@ -211,9 +200,7 @@ func newSyncContext(
 	ctx context.Context,
 	db *sql.DB,
 	systemName string,
-	dryRun bool,
-	matchSubfolders bool,
-	approvedKeys map[string]bool,
+	opts SyncOptions,
 ) (*syncContext, error) {
 	projects, err := loadProjects(ctx, db, systemName)
 	if err != nil {
@@ -231,9 +218,10 @@ func newSyncContext(
 		existing:        existingMap,
 		deleted:         deletedMap,
 		systemName:      systemName,
-		dryRun:          dryRun,
-		matchSubfolders: matchSubfolders,
-		approvedKeys:    approvedKeys,
+		dryRun:          opts.Preview,
+		matchSubfolders: opts.MatchSubfolders,
+		withArchived:    opts.WithArchived,
+		approvedKeys:    opts.ApprovedKeys,
 	}, nil
 }
 
@@ -393,7 +381,11 @@ func (sc *syncContext) handleExisting(
 		return sc.resurrectExisting(ctx, session, matchedID, ref, missing, maxOrd)
 	}
 
-	if len(missing) == 0 && matchedID == session.NativeID {
+	// A share keeps the names alike, while the regular sync leaves a name chosen in T3 Code
+	renamed := sc.withArchived && session.Title != "" &&
+		queryThreadTitle(ctx, sc.db, ref.threadID, session.Title) != session.Title
+
+	if len(missing) == 0 && matchedID == session.NativeID && !renamed {
 		return nil, nil
 	}
 
@@ -503,7 +495,7 @@ func (sc *syncContext) handleNew(
 	ctx context.Context,
 	session harnesses.NormalizedSession,
 ) (*Action, error) {
-	if session.Archived {
+	if session.Archived && !sc.withArchived {
 		return nil, nil
 	}
 

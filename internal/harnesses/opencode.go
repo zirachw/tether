@@ -362,18 +362,22 @@ func OpenCodeDocument(job ShareJob, copyID string) map[string]any {
 		messages = append(messages, msg)
 	}
 
+	last := ISOToMS(job.Texts[len(job.Texts)-1].CreatedAt)
+	times := map[string]int64{"created": ISOToMS(job.Texts[0].CreatedAt), "updated": last}
+
+	if job.Session.Archived {
+		times["archived"] = last
+	}
+
 	return map[string]any{
 		"info": map[string]any{
 			"id":        copyID,
 			"projectID": "global",
 			"title":     job.Session.Title,
-			"time": map[string]int64{
-				"created": ISOToMS(job.Texts[0].CreatedAt),
-				"updated": ISOToMS(job.Texts[len(job.Texts)-1].CreatedAt),
-			},
-			"cost":     0,
-			"tokens":   zero,
-			"location": map[string]string{"directory": job.Session.CWD},
+			"time":      times,
+			"cost":      0,
+			"tokens":    zero,
+			"location":  map[string]string{"directory": job.Session.CWD},
 		},
 		"messages": messages,
 	}

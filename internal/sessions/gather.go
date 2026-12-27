@@ -112,15 +112,30 @@ func SyncT3Code(
 		useSub = *matchSubfolders
 	}
 
-	seenClaude := t3code.LoadSeen(p.StateDir)["claudeAgent"]
-	gathered := Gather(ctx, p, cfg, providers, seenClaude)
-	linked := LinkCopies(p, gathered)
-
-	return t3code.SyncWithBackup(ctx, p, sys, linked, t3code.SyncOptions{
+	return syncT3(ctx, p, sys, cfg, t3code.SyncOptions{
 		Preview:         preview,
 		MatchSubfolders: useSub,
-		BackupKeep:      cfg.Sync.BackupKeep,
 		ApprovedKeys:    approvedKeys,
 		Prompt:          prompt,
-	})
+	}, providers)
+}
+
+func syncT3(
+	ctx context.Context,
+	p paths.Paths,
+	sys system.Adapter,
+	cfg config.TetherConfig,
+	opts t3code.SyncOptions,
+	providers []string,
+) ([]t3code.Action, error) {
+	if opts.WithArchived {
+		opts.MatchSubfolders = cfg.Sync.T3MatchSubfolders
+	}
+
+	opts.BackupKeep = cfg.Sync.BackupKeep
+
+	seenClaude := t3code.LoadSeen(p.StateDir)["claudeAgent"]
+	linked := LinkCopies(p, Gather(ctx, p, cfg, providers, seenClaude))
+
+	return t3code.SyncWithBackup(ctx, p, sys, linked, opts)
 }

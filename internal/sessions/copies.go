@@ -21,8 +21,11 @@ type ChatCopy struct {
 	WrittenCount int    `json:"written_count"`
 	WrittenMark  string `json:"written_mark"`
 	CopyMark     string `json:"copy_mark"`
-	// Where the original was when the copy was written
-	WrittenFolder string `json:"written_folder,omitempty"`
+	// The original when the copy was written, and its name in the note of the first message
+	WrittenFolder   string `json:"written_folder,omitempty"`
+	WrittenTitle    string `json:"written_title,omitempty"`
+	NoteTitle       string `json:"note_title,omitempty"`
+	WrittenArchived bool   `json:"written_archived,omitempty"`
 }
 
 type copiesDoc struct {

@@ -3,7 +3,9 @@ package sessions_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zirachw/tether/tests/harness"
@@ -112,6 +114,112 @@ func TestMovedChatLeavesClaudeCopyInPlace(t *testing.T) {
 	}
 }
 
+func TestLostFolderCopyGoesToNearestParent(t *testing.T) {
+	env := harness.NewEnv(t)
+	parent := filepath.Join(env.Paths.Home, "Documents")
+
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	writeMovableChat(t, env, filepath.Join(parent, "lost", "deeper"))
+	expectShare(t, shareToCodex(t, env), "copy", "1 messages")
+	expectCodexCopy(t, env, parent, 1)
+	expectShare(t, shareToCodex(t, env), "skip", "already up to date")
+}
+
+func TestArchiveAndNameFollowOriginalToCodex(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+	shareToCodex(t, env)
+
+	steps := []struct {
+		title    string
+		archived bool
+		detail   string
+	}{
+		{"Fruit", true, "archived"},
+		{"Ripe fruit", true, "renamed"},
+		{"Ripe fruit", false, "opened again"},
+		{"Fresh fruit", true, "renamed, archived"},
+	}
+
+	for _, step := range steps {
+		setClaudeChat(t, env, "/work/alpha", step.title, step.archived)
+		expectShare(t, shareToCodex(t, env), "update", step.detail)
+		expectShare(t, shareToCodex(t, env), "skip", "already up to date")
+
+		chats := codexChats(env)
+		if len(chats) != 1 || chats[0].Title != step.title || chats[0].Archived != step.archived {
+			t.Fatalf("got %+v, want one copy like %+v", chats, step)
+		}
+	}
+}
+
+func TestArchivedCodexCopyStillGrows(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+	setClaudeChat(t, env, "/work/alpha", "Fruit", true)
+	expectShare(t, shareToCodex(t, env), "copy", "1 messages, archived")
+	growMovableChat(t, env)
+	expectShare(t, shareToCodex(t, env), "update", "1 new messages")
+
+	chats := codexChats(env)
+	if len(chats) != 1 || len(chats[0].Messages) != 2 || !chats[0].Archived {
+		t.Fatalf("got %+v, want one archived copy with 2 messages", chats)
+	}
+}
+
+func TestCodexCopyKeepsOriginalDates(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+	shareToCodex(t, env)
+	growMovableChat(t, env)
+	shareToCodex(t, env)
+
+	want := []string{"2026-12-19T11:00:00", "2026-12-20T12:00:00"}
+	for i, msg := range codexChats(env)[0].Messages {
+		if !strings.HasPrefix(msg.CreatedAt, want[i]) {
+			t.Fatalf("message %d has date %s, want %s", i+1, msg.CreatedAt, want[i])
+		}
+	}
+}
+
+func TestArchivedChatIsNamedSoInAntigravity(t *testing.T) {
+	for title, want := range map[string]string{
+		"[Work] Fruit": "[Archived] Fruit",
+		"Fruit":        "[Archived] Fruit",
+		"[Fruit]":      "[Archived] Fruit",
+	} {
+		env := harness.NewEnv(t)
+		harness.CreateAgyRoot(t, env.Paths.AntigravityData(), "", "", 0, "", "")
+		writeMovableChat(t, env, "/work/alpha")
+
+		for _, step := range []struct {
+			archived bool
+			shown    string
+		}{{false, title}, {true, want}, {false, title}} {
+			setClaudeChat(t, env, "/work/alpha", title, step.archived)
+			shareClaudeTo(t, env, "antigravity", nil)
+
+			if chats := antigravityChats(env); len(chats) != 1 || chats[0].Title != step.shown {
+				t.Fatalf("archived %v: got %+v, want one chat %s", step.archived, chats, step.shown)
+			}
+		}
+	}
+}
+
+func growMovableChat(t *testing.T, env *harness.Env) {
+	t.Helper()
+	harness.WriteClaudeTranscript(
+		t, env.Paths.ClaudeProjects(), "-work-alpha", movedChatID, "/work/alpha", "Fruit",
+		[][3]string{
+			{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"},
+			{"assistant", "Noted PINEAPPLE", "2026-12-20T12:00:00Z"},
+		},
+	)
+}
+
 func writeMovableChat(t *testing.T, env *harness.Env, folder string) {
 	t.Helper()
 	harness.WriteClaudeTranscript(
@@ -124,10 +232,21 @@ func writeMovableChat(t *testing.T, env *harness.Env, folder string) {
 
 func moveClaudeChat(t *testing.T, env *harness.Env, folder string) {
 	t.Helper()
+	setClaudeChat(t, env, folder, "Fruit", false)
+}
+
+func setClaudeChat(
+	t *testing.T,
+	env *harness.Env,
+	folder string,
+	title string,
+	archived bool,
+) {
+	t.Helper()
 
 	entry, _ := json.Marshal(map[string]any{
 		"sessionId": "local_" + movedChatID, "cliSessionId": movedChatID,
-		"cwd": folder, "lastActivityAt": 1000,
+		"cwd": folder, "lastActivityAt": 1000, "title": title, "isArchived": archived,
 	})
 	file := filepath.Join(
 		env.Paths.ClaudeSessions(), "acct-a", "org", "local_"+movedChatID+".json",
@@ -138,15 +257,27 @@ func moveClaudeChat(t *testing.T, env *harness.Env, folder string) {
 func shareToCodex(t *testing.T, env *harness.Env) harness.SharePlan {
 	t.Helper()
 
-	ctx := context.Background()
 	find := harness.UseCodexServer(t, env.Paths, "TestCodexStandIn")
+
+	return shareClaudeTo(t, env, "codex", find)
+}
+
+func shareClaudeTo(
+	t *testing.T,
+	env *harness.Env,
+	target string,
+	find func(string) []string,
+) harness.SharePlan {
+	t.Helper()
+
+	ctx := context.Background()
 	all := harness.GatherSessions(ctx, env.Paths, env.Cfg, nil)
 	chosen := harness.SelectSessions(env.Paths, all, []string{"claude"}, nil)
-	plans := harness.PlanShare(env.Paths, all, chosen, []string{"codex"})
+	plans := harness.PlanShare(env.Paths, all, chosen, []string{target})
 
 	done, err := harness.ShareChats(ctx, env.Paths, env.Sys, env.Cfg, plans, find)
 	if err != nil || len(done) != 1 {
-		t.Fatalf("share to Codex: err=%v plans=%+v", err, done)
+		t.Fatalf("share to %s: err=%v plans=%+v", target, err, done)
 	}
 
 	return done[0]

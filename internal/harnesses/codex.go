@@ -873,7 +873,7 @@ func WriteCodex(
 ) ([]WriteResult, error) {
 	home := filepath.Join(p.StateDir, "share", "codex-home")
 
-	files, order, err := stageCodexShareFiles(p, home, jobs)
+	staged, err := stageCodexShareFiles(p, home, jobs)
 	if err != nil {
 		return nil, err
 	}
@@ -887,60 +887,110 @@ func WriteCodex(
 		return nil, err
 	}
 
-	defer server.close()
+	results, err := shareWithCodex(p, server, jobs, staged, backup)
 
+	server.close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	// A copy whose dates could not be corrected is tried again by the next share
+	for i, result := range results {
+		if result.Error == "" {
+			_ = dateCodexCopy(ctx, p, result.CopyID, jobs[i].Texts, backup)
+		}
+	}
+
+	return results, nil
+}
+
+func shareWithCodex(
+	p paths.Paths,
+	server *codexServer,
+	jobs []ShareJob,
+	staged []string,
+	backup *state.RunBackup,
+) ([]WriteResult, error) {
 	if err := initCodexServer(server); err != nil {
 		return nil, err
 	}
 
-	deleted, refused := deleteMovedCodexCopies(p, server, files, backup)
-	wanted := slices.DeleteFunc(slices.Clone(order), func(item string) bool {
-		return refused[filepath.Base(item)] != ""
-	})
+	results := make([]WriteResult, len(jobs))
+	files := map[string]ShareJob{}
 
-	threads, errorsMap, err := importCodexBatches(server, files, wanted)
-	if err != nil {
-		// A deleted copy has to be reported even when nothing could be imported
-		errorsMap = map[string]string{}
-		for _, item := range wanted {
-			errorsMap[filepath.Base(item)] = err.Error()
+	var order []string
+
+	for i, job := range jobs {
+		results[i] = prepareCodexCopy(p, server, job, backup)
+		if results[i].Error == "" && staged[i] != "" {
+			files[filepath.Base(staged[i])] = job
+			order = append(order, staged[i])
 		}
 	}
 
-	maps.Copy(errorsMap, refused)
+	threads, refused, err := importCodexBatches(server, files, order)
 
-	for name, threadID := range threads {
-		_, _ = server.call("thread/name/set", map[string]any{
-			"threadId": threadID, "name": files[name].Session.Title,
-		})
+	for i, job := range jobs {
+		result := &results[i]
+		if name := filepath.Base(staged[i]); result.Error == "" && staged[i] != "" {
+			result.CopyID = threads[name]
+			if result.CopyID == "" && err != nil {
+				result.Error = err.Error()
+			} else if result.CopyID == "" {
+				result.Error = firstNonEmpty(
+					refused[name], "Codex did not report the imported chat.",
+				)
+			}
+		}
+
+		if result.Error == "" {
+			finishCodexCopy(server, result.CopyID, job)
+		}
 	}
 
-	return buildCodexWriteResults(order, threads, errorsMap, deleted), nil
+	return results, nil
 }
 
-// Codex keeps the folder of a chat for good, so the copy of a moved chat is made again.
-func deleteMovedCodexCopies(
+// Codex ignores an import into an archived chat, and it keeps the folder of a chat for good.
+func prepareCodexCopy(
 	p paths.Paths,
 	server *codexServer,
-	files map[string]ShareJob,
+	job ShareJob,
 	backup *state.RunBackup,
-) (map[string]bool, map[string]string) {
-	deleted := map[string]bool{}
-	refused := map[string]string{}
+) WriteResult {
+	result := WriteResult{CopyID: job.CopyID}
+	if job.CopyID == "" {
+		return result
+	}
 
-	for name, job := range files {
-		if !job.Moved || job.CopyID == "" {
-			continue
-		}
-
-		if err := deleteCodexCopy(p, server, job.CopyID, backup); err != nil {
-			refused[name] = err.Error()
-		} else {
-			deleted[name] = true
+	if job.CopyHidden {
+		if _, err := server.call(
+			"thread/unarchive", map[string]any{"threadId": job.CopyID},
+		); err != nil {
+			return WriteResult{Error: err.Error()}
 		}
 	}
 
-	return deleted, refused
+	if job.Moved {
+		if err := deleteCodexCopy(p, server, job.CopyID, backup); err != nil {
+			return WriteResult{Error: err.Error()}
+		}
+
+		result.Deleted = true
+	}
+
+	return result
+}
+
+func finishCodexCopy(server *codexServer, copyID string, job ShareJob) {
+	_, _ = server.call("thread/name/set", map[string]any{
+		"threadId": copyID, "name": job.Session.Title,
+	})
+
+	if job.Session.Archived {
+		_, _ = server.call("thread/archive", map[string]any{"threadId": copyID})
+	}
 }
 
 func deleteCodexCopy(
@@ -963,36 +1013,35 @@ func deleteCodexCopy(
 	return err
 }
 
-func stageCodexShareFiles(
-	p paths.Paths,
-	home string,
-	jobs []ShareJob,
-) (map[string]ShareJob, []string, error) {
+func stageCodexShareFiles(p paths.Paths, home string, jobs []ShareJob) ([]string, error) {
 	priorSources := codexImportSources(p)
-	files := map[string]ShareJob{}
-	order := make([]string, 0, len(jobs))
+	staged := make([]string, len(jobs))
 
-	for _, job := range jobs {
+	for i, job := range jobs {
+		// Codex has nothing to import when only the name, the dates, or the archive changed
+		if job.SameText && !job.Moved {
+			continue
+		}
+
 		sessionID, target := resolveCodexStagingPath(home, priorSources, job)
 
 		content, err := ClaudeRecords(job, sessionID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
-		files[filepath.Base(target)] = job
-		order = append(order, target)
+		staged[i] = target
 	}
 
-	return files, order, nil
+	return staged, nil
 }
 
 func resolveCodexStagingPath(
@@ -1144,26 +1193,6 @@ func collectCodexItemEntries(
 			)
 		}
 	}
-}
-
-func buildCodexWriteResults(
-	order []string,
-	threads map[string]string,
-	errorsMap map[string]string,
-	deleted map[string]bool,
-) []WriteResult {
-	results := make([]WriteResult, 0, len(order))
-	for _, item := range order {
-		name := filepath.Base(item)
-		if tid, ok := threads[name]; ok {
-			results = append(results, WriteResult{CopyID: tid, Deleted: deleted[name]})
-		} else {
-			detail := firstNonEmpty(errorsMap[name], "Codex did not report the imported chat.")
-			results = append(results, WriteResult{Error: detail, Deleted: deleted[name]})
-		}
-	}
-
-	return results
 }
 
 func isSubpath(child string, parent string) bool {

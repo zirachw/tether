@@ -112,8 +112,11 @@ func matchProject(
 			return proj.projectID, proj.rawRoot, true
 		}
 
-		prefix := strings.TrimRight(proj.normRoot, sep) + sep
-		if matchSubfolders && strings.HasPrefix(normCWD, prefix) {
+		// Every folder is a subfolder of its drive, so a drive takes only its own chats
+		root := strings.TrimRight(proj.normRoot, sep)
+		isDrive := root == "" || strings.HasSuffix(root, ":")
+
+		if matchSubfolders && !isDrive && strings.HasPrefix(normCWD, root+sep) {
 			return proj.projectID, proj.rawRoot, true
 		}
 	}

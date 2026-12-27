@@ -154,9 +154,14 @@ func pickShareChats(
 	chosen []harnesses.NormalizedSession,
 ) ([]harnesses.NormalizedSession, error) {
 	for idx, item := range chosen {
+		note := ""
+		if item.Archived {
+			note = " (archived)"
+		}
+
 		env.printf(
-			"  %3d. %-11s %s\n",
-			idx+1, sessions.AppLabels[item.Driver], item.Title,
+			"  %3d. %-11s %s%s\n",
+			idx+1, sessions.AppLabels[item.Driver], item.Title, note,
 		)
 	}
 

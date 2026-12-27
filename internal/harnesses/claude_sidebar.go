@@ -105,6 +105,53 @@ func CollectClaudeFolders(p paths.Paths) map[string]string {
 	return folders
 }
 
+func SetClaudeEntryStates(
+	p paths.Paths,
+	states map[string]ClaudeEntryState,
+	backup *state.RunBackup,
+) error {
+	for _, root := range []string{p.ClaudeSessions(), p.GatewaySessions()} {
+		matches, _ := filepath.Glob(filepath.Join(root, "*", "*", "local_*.json"))
+		for _, item := range matches {
+			entry := readSidebarEntry(item)
+			if entry == nil {
+				continue
+			}
+
+			id, _ := entry.Data["cliSessionId"].(string)
+			archived, _ := entry.Data["isArchived"].(bool)
+			title, _ := entry.Data["title"].(string)
+			wanted, ok := states[id]
+
+			if ok && wanted.Title == "" {
+				wanted.Title = title
+			}
+
+			if !ok || (archived == wanted.Archived && title == wanted.Title) {
+				continue
+			}
+
+			entry.Data["isArchived"] = wanted.Archived
+			entry.Data["title"] = wanted.Title
+
+			encoded, err := encodeCompactJSON(entry.Data)
+			if err != nil {
+				return err
+			}
+
+			if err := backup.Save(item); err != nil {
+				return err
+			}
+
+			if err := os.WriteFile(item, encoded, 0o600); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 func CollectArchivedClaudeIDs(p paths.Paths) map[string]bool {
 	archived := map[string]bool{}
 

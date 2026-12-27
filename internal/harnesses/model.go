@@ -44,7 +44,14 @@ type ShareJob struct {
 	Texts       []RenderedMessage
 	CopyID      string
 	Moved       bool
+	SameText    bool
+	CopyHidden  bool
 	ClaudeModel string
+}
+
+type ClaudeEntryState struct {
+	Title    string
+	Archived bool
 }
 
 type WriteResult struct {
@@ -88,6 +95,22 @@ func UTCISO(moment time.Time) string {
 	}
 
 	return moment.UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// Chats are read by time, and a message sent during a reply can carry an earlier one.
+func RisingTimes(texts []RenderedMessage) []string {
+	times := make([]string, len(texts))
+	latest := EpochTime
+
+	for idx, item := range texts {
+		if moment := ParseISO(item.CreatedAt, latest); moment.After(latest) {
+			latest = moment
+		}
+
+		times[idx] = UTCISO(latest)
+	}
+
+	return times
 }
 
 func ParseISO(raw string, fallback time.Time) time.Time {

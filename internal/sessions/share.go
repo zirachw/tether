@@ -3,8 +3,10 @@ package sessions
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -24,8 +26,19 @@ type SharePlan struct {
 	Session harnesses.NormalizedSession
 	Detail  string
 	Copy    *ChatCopy
-	Moved   bool
 	Texts   []harnesses.RenderedMessage
+	Changes CopyChanges
+}
+
+type CopyChanges struct {
+	Added    int
+	Moved    bool
+	Renamed  bool
+	Archived bool
+	Redated  bool
+	// The copy is archived right now, and its name in the note of the first message
+	Hidden    bool
+	NoteTitle string
 }
 
 type ShareWriter func(
@@ -50,6 +63,11 @@ type copyTripleKey struct {
 	targetDriver string
 }
 
+type newT3Project struct {
+	folder  string
+	refused string
+}
+
 type t3ShareMatch struct {
 	key   string
 	kind  string
@@ -59,6 +77,8 @@ type t3ShareMatch struct {
 const toolLinesLimit = 12
 
 var (
+	titlePrefixRe = regexp.MustCompile(`^\[[^\]]*\]`)
+
 	ShareTargetOrder = []string{"claude", "codex", "opencode", "antigravity"}
 	ShareTargetsAll  = []string{"claude", "codex", "opencode", "antigravity", "t3"}
 
@@ -288,7 +308,7 @@ func SelectSessions(
 			continue
 		}
 
-		if !drivers[session.Driver] || session.Archived {
+		if !drivers[session.Driver] {
 			continue
 		}
 
@@ -402,6 +422,11 @@ func planOneShare(
 		Detail:  fmt.Sprintf("%d messages", len(texts)),
 		Copy:    copyPtr,
 		Texts:   texts,
+		Changes: CopyChanges{NoteTitle: session.Title},
+	}
+
+	if session.Archived {
+		plan.Detail += ", archived"
 	}
 
 	if copyPtr == nil {
@@ -413,7 +438,7 @@ func planOneShare(
 		return plan
 	}
 
-	classifyExistingCopy(&plan, copyPtr, driver, texts, live)
+	classifyExistingCopy(&plan, copyPtr, live)
 
 	return plan
 }
@@ -421,13 +446,15 @@ func planOneShare(
 func classifyExistingCopy(
 	plan *SharePlan,
 	copyRec *ChatCopy,
-	driver string,
-	texts []harnesses.RenderedMessage,
 	live map[copyLookupKey]harnesses.NormalizedSession,
 ) {
-	current, exists := live[copyLookupKey{driver: driver, id: copyRec.CopyID}]
+	current, exists := live[copyLookupKey{driver: copyRec.TargetDriver, id: copyRec.CopyID}]
+	if exists {
+		keepNoteTitle(plan, copyRec, firstTitle(copyRec.NoteTitle, current.Title))
+	}
+
+	texts := plan.Texts
 	grown := MarkWritten(texts) != copyRec.WrittenMark
-	moved := exists && originalMoved(plan.Session, copyRec, current)
 
 	switch {
 	case !exists:
@@ -440,22 +467,108 @@ func classifyExistingCopy(
 	case MarkSession(current) != copyRec.CopyMark:
 		plan.Status = "skip"
 		plan.Detail = "the copy was continued, so it is a chat of its own"
-	case !grown && !moved:
-		plan.Status = "skip"
-		plan.Detail = "already up to date"
-	case copyRec.WrittenCount > len(texts) ||
-		MarkWritten(texts[:copyRec.WrittenCount]) != copyRec.WrittenMark:
+	case grown && (copyRec.WrittenCount > len(texts) ||
+		MarkWritten(texts[:copyRec.WrittenCount]) != copyRec.WrittenMark):
 		plan.Copy = nil
 		plan.Detail = "the original was rewound, so it gets a new copy"
 	default:
+		plan.Changes = findCopyChanges(plan, copyRec, current)
+		plan.Detail = describeChanges(plan)
 		plan.Status = "update"
-		plan.Moved = moved
-		plan.Detail = fmt.Sprintf("%d new messages", len(texts)-copyRec.WrittenCount)
 
-		if moved {
-			plan.Detail = "moved to " + plan.Session.CWD
+		if plan.Detail == "" {
+			plan.Status = "skip"
+			plan.Detail = "already up to date"
 		}
 	}
+}
+
+// The note names the chat as it was, or a new name would look like another first message.
+func keepNoteTitle(plan *SharePlan, copyRec *ChatCopy, title string) {
+	if title == plan.Session.Title {
+		return
+	}
+
+	named := plan.Session
+	named.Title = title
+	texts := RenderTexts(named)
+
+	if copyRec.WrittenCount <= len(texts) &&
+		MarkWritten(texts[:copyRec.WrittenCount]) == copyRec.WrittenMark {
+		plan.Texts = texts
+		plan.Changes.NoteTitle = title
+	}
+}
+
+func firstTitle(titles ...string) string {
+	for _, title := range titles {
+		if title != "" {
+			return title
+		}
+	}
+
+	return ""
+}
+
+func findCopyChanges(
+	plan *SharePlan,
+	copyRec *ChatCopy,
+	current harnesses.NormalizedSession,
+) CopyChanges {
+	shown := firstTitle(copyRec.WrittenTitle, current.Title)
+
+	return CopyChanges{
+		Added:     len(plan.Texts) - copyRec.WrittenCount,
+		Moved:     originalMoved(plan.Session, copyRec, current),
+		Renamed:   shown != plan.Session.Title,
+		Archived:  copyRec.WrittenArchived != plan.Session.Archived,
+		Redated:   copyRec.TargetDriver == "codex" && !sameDates(plan.Texts, current),
+		Hidden:    current.Archived,
+		NoteTitle: plan.Changes.NoteTitle,
+	}
+}
+
+func sameDates(texts []harnesses.RenderedMessage, current harnesses.NormalizedSession) bool {
+	for i, moment := range harnesses.RisingTimes(texts) {
+		if i >= len(current.Messages) {
+			break
+		}
+
+		wanted := harnesses.ParseISO(moment, harnesses.EpochTime)
+		if !harnesses.ParseISO(current.Messages[i].CreatedAt, harnesses.EpochTime).Equal(wanted) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func describeChanges(plan *SharePlan) string {
+	var parts []string
+
+	if plan.Changes.Added > 0 {
+		parts = append(parts, fmt.Sprintf("%d new messages", plan.Changes.Added))
+	}
+
+	if plan.Changes.Moved {
+		parts = append(parts, "moved to "+plan.Session.CWD)
+	}
+
+	if plan.Changes.Renamed {
+		parts = append(parts, "renamed")
+	}
+
+	if plan.Changes.Archived && plan.Session.Archived {
+		parts = append(parts, "archived")
+	} else if plan.Changes.Archived {
+		parts = append(parts, "opened again")
+	}
+
+	if plan.Changes.Redated {
+		parts = append(parts, "with the original dates")
+	}
+
+	return strings.Join(parts, ", ")
 }
 
 func originalMoved(
@@ -513,6 +626,7 @@ func ShareChats(
 
 	backup := state.NewRunBackup(p.Home, p.BackupsDir(), "share", cfg.Sync.BackupKeep)
 	claudeCreated := map[string]bool{}
+	claudeStates := map[string]harnesses.ClaudeEntryState{}
 
 	for _, name := range names {
 		recorded := executeTargetShare(ctx, p, cfg, name, plans, commands[name], backup)
@@ -520,6 +634,8 @@ func ShareChats(
 			for _, cid := range recorded {
 				claudeCreated["claude:create:"+cid] = true
 			}
+
+			claudeStates = claudeEntryStates(plans, LoadCopies(p))
 		}
 	}
 
@@ -530,9 +646,66 @@ func ShareChats(
 		if err != nil {
 			return plans, err
 		}
+
+		if err := harnesses.SetClaudeEntryStates(p, claudeStates, backup); err != nil {
+			return plans, err
+		}
 	}
 
 	return plans, nil
+}
+
+// The name and the archive of a chat are kept in the records of Claude Desktop.
+func claudeEntryStates(
+	plans []SharePlan,
+	copies []ChatCopy,
+) map[string]harnesses.ClaudeEntryState {
+	states := map[string]harnesses.ClaudeEntryState{}
+
+	for _, plan := range plans {
+		if plan.Target != "claude" || (plan.Status != "copy" && plan.Status != "update") {
+			continue
+		}
+
+		for _, item := range copies {
+			if item.TargetDriver == "claudeAgent" && item.OriginDriver == plan.Session.Driver &&
+				item.OriginID == plan.Session.NativeID {
+				entry := harnesses.ClaudeEntryState{Archived: plan.Session.Archived}
+				if plan.Status == "copy" || plan.Changes.Renamed {
+					entry.Title = plan.Session.Title
+				}
+
+				states[item.CopyID] = entry
+			}
+		}
+	}
+
+	return states
+}
+
+// Antigravity cannot archive a chat, so the copy says it in its name.
+func sessionForTarget(
+	p paths.Paths,
+	session harnesses.NormalizedSession,
+	target string,
+) harnesses.NormalizedSession {
+	// Codex and OpenCode refuse a chat whose folder is gone
+	if nearest := paths.NearestFolder(session.CWD, p.Home); nearest != "" {
+		session.CWD = nearest
+	}
+
+	if target != "antigravity" || !session.Archived {
+		return session
+	}
+
+	name := strings.TrimSpace(titlePrefixRe.ReplaceAllString(session.Title, ""))
+	if name == "" {
+		name = strings.Trim(session.Title, "[] ")
+	}
+
+	session.Title = "[Archived] " + name
+
+	return session
 }
 
 func activeTargetNames(plans []SharePlan) []string {
@@ -600,10 +773,12 @@ func executeTargetShare(
 
 		indices = append(indices, i)
 		jobs = append(jobs, harnesses.ShareJob{
-			Session:     plan.Session,
+			Session:     sessionForTarget(p, plan.Session, name),
 			Texts:       plan.Texts,
 			CopyID:      copyID,
-			Moved:       plan.Moved,
+			Moved:       plan.Changes.Moved,
+			SameText:    copyID != "" && plan.Changes.Added == 0,
+			CopyHidden:  plan.Changes.Hidden,
 			ClaudeModel: cfg.Models.ClaudeDefault,
 		})
 	}
@@ -728,7 +903,10 @@ func verifyAndRecordCopy(
 		WrittenMark:  MarkWritten(plan.Texts),
 		CopyMark:     MarkSession(current),
 
-		WrittenFolder: plan.Session.CWD,
+		WrittenFolder:   plan.Session.CWD,
+		WrittenTitle:    plan.Session.Title,
+		NoteTitle:       plan.Changes.NoteTitle,
+		WrittenArchived: plan.Session.Archived && (current.Archived || driver == "antigravity"),
 	}
 
 	return copyID
@@ -782,7 +960,9 @@ func ShareToT3(
 		return nil, err
 	}
 
-	allPlanned, err := SyncT3Code(ctx, p, sys, cfg, true, nil, nil, nil, prompt)
+	allPlanned, err := syncT3(ctx, p, sys, cfg, t3code.SyncOptions{
+		Preview: true, WithArchived: true, Prompt: prompt,
+	}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -802,7 +982,9 @@ func ShareToT3(
 			keys[item.key] = true
 		}
 
-		if _, err := SyncT3Code(ctx, p, sys, cfg, false, nil, nil, keys, prompt); err != nil {
+		if _, err := syncT3(ctx, p, sys, cfg, t3code.SyncOptions{
+			ApprovedKeys: keys, WithArchived: true, Prompt: prompt,
+		}, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -822,7 +1004,7 @@ func addT3Projects(
 	preview bool,
 	find CommandFinder,
 	prompt system.PromptFunc,
-) (map[string]string, error) {
+) (map[string]newT3Project, error) {
 	if find == nil {
 		find = DefaultFindCommand
 	}
@@ -840,7 +1022,7 @@ func addT3Projects(
 		}
 	}
 
-	missing, err := t3code.FoldersWithoutProject(ctx, p, folders, cfg.Sync.T3MatchSubfolders)
+	missing, err := t3code.MissingProjects(ctx, p, folders, cfg.Sync.T3MatchSubfolders)
 	if err != nil {
 		return nil, err
 	}
@@ -848,16 +1030,17 @@ func addT3Projects(
 	refused := map[string]string{}
 
 	if !preview {
-		refused, err = t3code.AddProjects(ctx, p, sys, missing, command, prompt)
+		projects := slices.Compact(slices.Sorted(maps.Values(missing)))
+
+		refused, err = t3code.AddProjects(ctx, p, sys, projects, command, prompt)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	// Each new project with the reason why T3 Code refused it, if it did
-	added := map[string]string{}
-	for _, folder := range missing {
-		added[paths.NormalizeFSPath(folder, "")] = refused[folder]
+	added := map[string]newT3Project{}
+	for folder, project := range missing {
+		added[folder] = newT3Project{folder: project, refused: refused[project]}
 	}
 
 	return added, nil
@@ -865,14 +1048,13 @@ func addT3Projects(
 
 func explainT3Projects(
 	plans []SharePlan,
-	added map[string]string,
+	added map[string]newT3Project,
 	preview bool,
 ) {
 	for i := range plans {
 		plan := &plans[i]
-		folder := plan.Session.CWD
 
-		refused, isNew := added[paths.NormalizeFSPath(folder, "")]
+		project, isNew := added[plan.Session.CWD]
 		if plan.Status != "skip" || !isNew {
 			continue
 		}
@@ -881,11 +1063,12 @@ func explainT3Projects(
 		case preview:
 			plan.Status = "copy"
 			plan.Detail = fmt.Sprintf(
-				"%d messages, with a new project for %s", len(plan.Session.Messages), folder,
+				"%d messages, with a new project for %s",
+				len(plan.Session.Messages), project.folder,
 			)
-		case refused != "":
+		case project.refused != "":
 			plan.Status = "failed"
-			plan.Detail = refused
+			plan.Detail = project.refused
 		}
 	}
 }
@@ -947,11 +1130,26 @@ func buildT3SharePlans(
 			Status:  status,
 			Target:  "t3",
 			Session: session,
-			Detail:  fmt.Sprintf("%d messages", act.added),
+			Detail:  describeT3Match(act),
 		})
 	}
 
 	return plans
+}
+
+func describeT3Match(act t3ShareMatch) string {
+	switch act.kind {
+	case "archive":
+		return "archived"
+	case "resurrect", "unarchive":
+		return "opened again"
+	case "update":
+		if act.added == 0 {
+			return "renamed"
+		}
+	}
+
+	return fmt.Sprintf("%d messages", act.added)
 }
 
 func anyInMap(ids []string, m map[string]string) bool {
