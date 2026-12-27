@@ -3,8 +3,10 @@ package sessions_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,6 +112,42 @@ func TestMovedChatLeavesClaudeCopyInPlace(t *testing.T) {
 		done, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil)
 		if err != nil || len(done) != 1 || done[0].Status != step[1] {
 			t.Fatalf("original in %s: got %+v (%v), want %s", step[0], done, err, step[1])
+		}
+	}
+}
+
+func TestCodexImportsManyChatsInGroups(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+
+	for i := range 7 {
+		id := fmt.Sprintf("77777777-7777-4777-8777-77777777777%d", i)
+		harness.WriteClaudeTranscript(
+			t, p.ClaudeProjects(), "-work-alpha", id, "/work/alpha", fmt.Sprintf("Fruit %d", i),
+			[][3]string{{"user", fmt.Sprintf("Remember %d", i), "2026-12-19T11:00:00Z"}},
+		)
+	}
+
+	var said []string
+
+	ctx := harness.WithProgress(
+		context.Background(), func(text string) { said = append(said, text) },
+	)
+	find := harness.UseCodexServer(t, p, "TestCodexStandIn")
+	all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+	plans := harness.PlanShare(p, all, all, []string{"codex"})
+
+	if _, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, find); err != nil {
+		t.Fatal(err)
+	}
+
+	if chats := codexChats(env); len(chats) != 7 {
+		t.Fatalf("got %d chats in Codex, want 7", len(chats))
+	}
+
+	for _, want := range []string{"chats 1 to 5 of 7", "chats 6 to 7 of 7"} {
+		if !slices.Contains(said, "Codex: importing "+want) {
+			t.Fatalf("got %q, want %q in it", said, want)
 		}
 	}
 }

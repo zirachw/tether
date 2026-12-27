@@ -51,6 +51,10 @@ func ShareChats(
 	return sessions.ShareChats(ctx, p, sys, cfg, plans, find, nil)
 }
 
+func WithProgress(ctx context.Context, report func(string)) context.Context {
+	return system.WithProgress(ctx, report)
+}
+
 func ShareToT3(
 	ctx context.Context,
 	p Paths,

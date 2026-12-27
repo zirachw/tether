@@ -8,7 +8,10 @@ import (
 
 	"github.com/zirachw/tether/internal/harnesses"
 	"github.com/zirachw/tether/internal/sqlite"
+	"github.com/zirachw/tether/internal/system"
 )
+
+const projectionStep = 2000
 
 func projectUnprojectedEvents(ctx context.Context, db *sql.DB) (int, error) {
 	var lastSeq int
@@ -37,11 +40,18 @@ func projectUnprojectedEvents(ctx context.Context, db *sql.DB) (int, error) {
 	defer func() { _ = tx.Rollback() }()
 
 	touched := map[string]bool{}
-	for _, ev := range events {
+
+	for i, ev := range events {
+		if i%projectionStep == 0 {
+			system.Progress(ctx, "T3 Code: filling its list, %d of %d entries", i, len(events))
+		}
+
 		if err := applyEventProjection(ctx, tx, ev, touched); err != nil {
 			return 0, err
 		}
 	}
+
+	system.Progress(ctx, "T3 Code: saving its list")
 
 	if err := refreshOptionalCounts(ctx, tx, touched, tables); err != nil {
 		return 0, err

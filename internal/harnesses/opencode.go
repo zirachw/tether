@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zirachw/tether/internal/sqlite"
+	"github.com/zirachw/tether/internal/system"
 )
 
 type openCodeSessionRow struct {
@@ -397,7 +398,9 @@ func WriteOpenCode(ctx context.Context, jobs []ShareJob, command []string) []Wri
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	results := make([]WriteResult, 0, len(jobs))
-	for _, job := range jobs {
+	for i, job := range jobs {
+		system.Progress(ctx, "OpenCode: %d of %d, %s", i+1, len(jobs), job.Session.Title)
+
 		results = append(results, writeOneOpenCodeJob(ctx, tmpDir, job, command))
 	}
 

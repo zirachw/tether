@@ -101,7 +101,9 @@ func AddProjects(
 		return nil, err
 	}
 
-	for _, folder := range folders {
+	for i, folder := range folders {
+		system.Progress(ctx, "T3 Code: new project %d of %d, %s", i+1, len(folders), folder)
+
 		if err := addProject(ctx, p, folder, command); err != nil {
 			refused[folder] = err.Error()
 		}

@@ -164,14 +164,23 @@ func syncSessionsToDB(
 		return nil, err
 	}
 
+	written := 0
+
 	for _, session := range ParentsFirst(sessions) {
 		act, err := sc.syncSession(ctx, session)
 		if err != nil {
 			return nil, err
 		}
 
-		if act != nil {
-			actions = append(actions, *act)
+		if act == nil {
+			continue
+		}
+
+		actions = append(actions, *act)
+
+		if sc.shouldApply(act.Key()) {
+			written++
+			system.Progress(ctx, "T3 Code: %d done, %s", written, act.Title)
 		}
 	}
 

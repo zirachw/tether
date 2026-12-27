@@ -23,6 +23,7 @@ import (
 	"github.com/zirachw/tether/internal/paths"
 	"github.com/zirachw/tether/internal/sqlite"
 	"github.com/zirachw/tether/internal/state"
+	"github.com/zirachw/tether/internal/system"
 )
 
 type codexRolloutState struct {
@@ -69,7 +70,7 @@ type codexServer struct {
 
 const (
 	codexTimeout   = 120 * time.Second
-	codexBatchSize = 40
+	codexBatchSize = 5
 	guardianPrefix = "The following is the Codex agent history" +
 		" whose request action you are assessing."
 )
@@ -887,7 +888,7 @@ func WriteCodex(
 		return nil, err
 	}
 
-	results, err := shareWithCodex(p, server, jobs, staged, backup)
+	results, err := shareWithCodex(ctx, p, server, jobs, staged, backup)
 
 	server.close()
 
@@ -897,6 +898,10 @@ func WriteCodex(
 
 	// A copy whose dates could not be corrected is tried again by the next share
 	for i, result := range results {
+		system.Progress(
+			ctx, "Codex: %d of %d, dates of %s", i+1, len(jobs), jobs[i].Session.Title,
+		)
+
 		if result.Error == "" {
 			_ = dateCodexCopy(ctx, p, result.CopyID, jobs[i].Texts, backup)
 		}
@@ -906,6 +911,7 @@ func WriteCodex(
 }
 
 func shareWithCodex(
+	ctx context.Context,
 	p paths.Paths,
 	server *codexServer,
 	jobs []ShareJob,
@@ -929,7 +935,7 @@ func shareWithCodex(
 		}
 	}
 
-	threads, refused, err := importCodexBatches(server, files, order)
+	threads, refused, err := importCodexBatches(ctx, server, files, order)
 
 	for i, job := range jobs {
 		result := &results[i]
@@ -1087,6 +1093,7 @@ func initCodexServer(server *codexServer) error {
 }
 
 func importCodexBatches(
+	ctx context.Context,
 	server *codexServer,
 	files map[string]ShareJob,
 	order []string,
@@ -1095,7 +1102,11 @@ func importCodexBatches(
 	errorsMap := map[string]string{}
 
 	for start := 0; start < len(order); start += codexBatchSize {
-		batch := order[start:min(start+codexBatchSize, len(order))]
+		end := min(start+codexBatchSize, len(order))
+		batch := order[start:end]
+
+		system.Progress(ctx, "Codex: importing chats %d to %d of %d", start+1, end, len(order))
+
 		if err := importCodexBatch(server, files, batch, threads, errorsMap); err != nil {
 			return nil, nil, err
 		}

@@ -27,22 +27,30 @@ func Gather(
 	var out []harnesses.NormalizedSession
 
 	if slices.Contains(providers, "claude") {
+		system.Progress(ctx, "Reading the chats in Claude")
+
 		out = append(out, gatherClaude(p, cfg, seenClaude)...)
 	}
 
 	if slices.Contains(providers, "codex") {
+		system.Progress(ctx, "Reading the chats in Codex")
+
 		out = append(out, harnesses.LoadCodexSessions(
 			ctx, p.CodexSessions(), p.CodexStateDB(), cfg.Models,
 		)...)
 	}
 
 	if slices.Contains(providers, "antigravity") {
+		system.Progress(ctx, "Reading the chats in Antigravity")
+
 		roots := append([]string{p.AntigravityData()}, p.AntigravityExtraRoots...)
 		roots = append(roots, p.T3AntigravityACPDirs()...)
 		out = append(out, harnesses.LoadAntigravitySessions(ctx, roots, cfg.Models)...)
 	}
 
 	if slices.Contains(providers, "opencode") {
+		system.Progress(ctx, "Reading the chats in OpenCode")
+
 		out = append(out, harnesses.LoadOpenCodeSessions(ctx, p.OpenCodeDB(), true)...)
 	}
 
