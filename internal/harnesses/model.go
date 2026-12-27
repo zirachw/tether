@@ -43,12 +43,14 @@ type ShareJob struct {
 	Session     NormalizedSession
 	Texts       []RenderedMessage
 	CopyID      string
+	Moved       bool
 	ClaudeModel string
 }
 
 type WriteResult struct {
-	CopyID string
-	Error  string
+	CopyID  string
+	Error   string
+	Deleted bool
 }
 
 const (

@@ -869,6 +869,7 @@ func WriteCodex(
 	p paths.Paths,
 	jobs []ShareJob,
 	command []string,
+	backup *state.RunBackup,
 ) ([]WriteResult, error) {
 	home := filepath.Join(p.StateDir, "share", "codex-home")
 
@@ -892,10 +893,21 @@ func WriteCodex(
 		return nil, err
 	}
 
-	threads, errorsMap, err := importCodexBatches(server, files, order)
+	deleted, refused := deleteMovedCodexCopies(p, server, files, backup)
+	wanted := slices.DeleteFunc(slices.Clone(order), func(item string) bool {
+		return refused[filepath.Base(item)] != ""
+	})
+
+	threads, errorsMap, err := importCodexBatches(server, files, wanted)
 	if err != nil {
-		return nil, err
+		// A deleted copy has to be reported even when nothing could be imported
+		errorsMap = map[string]string{}
+		for _, item := range wanted {
+			errorsMap[filepath.Base(item)] = err.Error()
+		}
 	}
+
+	maps.Copy(errorsMap, refused)
 
 	for name, threadID := range threads {
 		_, _ = server.call("thread/name/set", map[string]any{
@@ -903,7 +915,52 @@ func WriteCodex(
 		})
 	}
 
-	return buildCodexWriteResults(order, threads, errorsMap), nil
+	return buildCodexWriteResults(order, threads, errorsMap, deleted), nil
+}
+
+// Codex keeps the folder of a chat for good, so the copy of a moved chat is made again.
+func deleteMovedCodexCopies(
+	p paths.Paths,
+	server *codexServer,
+	files map[string]ShareJob,
+	backup *state.RunBackup,
+) (map[string]bool, map[string]string) {
+	deleted := map[string]bool{}
+	refused := map[string]string{}
+
+	for name, job := range files {
+		if !job.Moved || job.CopyID == "" {
+			continue
+		}
+
+		if err := deleteCodexCopy(p, server, job.CopyID, backup); err != nil {
+			refused[name] = err.Error()
+		} else {
+			deleted[name] = true
+		}
+	}
+
+	return deleted, refused
+}
+
+func deleteCodexCopy(
+	p paths.Paths,
+	server *codexServer,
+	copyID string,
+	backup *state.RunBackup,
+) error {
+	pattern := filepath.Join(p.CodexSessions(), "*", "*", "*", "*"+copyID+"*.jsonl")
+	histories, _ := filepath.Glob(pattern)
+
+	for _, item := range histories {
+		if err := backup.Save(item); err != nil {
+			return err
+		}
+	}
+
+	_, err := server.call("thread/delete", map[string]any{"threadId": copyID})
+
+	return err
 }
 
 func stageCodexShareFiles(
@@ -943,6 +1000,11 @@ func resolveCodexStagingPath(
 	priorSources map[string]string,
 	job ShareJob,
 ) (string, string) {
+	// Codex does not import a file again after its chat was deleted
+	if job.Moved {
+		job.CopyID = ""
+	}
+
 	if job.CopyID != "" {
 		if existing, ok := priorSources[job.CopyID]; ok && isSubpath(existing, home) {
 			sid := strings.TrimSuffix(filepath.Base(existing), filepath.Ext(existing))
@@ -1088,15 +1150,16 @@ func buildCodexWriteResults(
 	order []string,
 	threads map[string]string,
 	errorsMap map[string]string,
+	deleted map[string]bool,
 ) []WriteResult {
 	results := make([]WriteResult, 0, len(order))
 	for _, item := range order {
 		name := filepath.Base(item)
 		if tid, ok := threads[name]; ok {
-			results = append(results, WriteResult{CopyID: tid})
+			results = append(results, WriteResult{CopyID: tid, Deleted: deleted[name]})
 		} else {
 			detail := firstNonEmpty(errorsMap[name], "Codex did not report the imported chat.")
-			results = append(results, WriteResult{Error: detail})
+			results = append(results, WriteResult{Error: detail, Deleted: deleted[name]})
 		}
 	}
 
