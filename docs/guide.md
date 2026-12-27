@@ -90,6 +90,7 @@ make preview-share SHARE_FLAGS="--to all --days 7"
 Tether records each shared copy in `share-sync.json` inside its state directory so copies never multiply or overwrite active work.
 
 - An uncontinued copy updates automatically when the original grows, and stays hidden in T3 Code so the chat does not appear twice.
+- When the original moves to another folder, its uncontinued copy moves along with the next share. Codex keeps the folder of a chat for good, so Tether backs up that copy, deletes it, and imports the chat again. A copy in Claude Desktop stays where the app has it.
 - A copy that you continue in the target harness becomes an independent chat, is never overwritten by later shares, and links to the original as a fork in T3 Code.
 - Messages carry over with an origin note, and tool calls become short step notes. Thinking blocks and images are omitted.
 - A long Codex chat is stored in several files. Tether reads all of them, and it reports the chat as `failed` when one is missing, so you never get an incomplete copy.

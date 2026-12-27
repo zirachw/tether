@@ -23,6 +23,7 @@ type SharePlan struct {
 	Session harnesses.NormalizedSession
 	Detail  string
 	Copy    *ChatCopy
+	Moved   bool
 	Texts   []harnesses.RenderedMessage
 }
 
@@ -95,9 +96,9 @@ var (
 				p paths.Paths,
 				jobs []harnesses.ShareJob,
 				cmd []string,
-				_ *state.RunBackup,
+				backup *state.RunBackup,
 			) ([]harnesses.WriteResult, error) {
-				return harnesses.WriteCodex(ctx, p, jobs, cmd)
+				return harnesses.WriteCodex(ctx, p, jobs, cmd, backup)
 			},
 		},
 		"opencode": {
@@ -425,6 +426,7 @@ func classifyExistingCopy(
 ) {
 	current, exists := live[copyLookupKey{driver: driver, id: copyRec.CopyID}]
 	grown := MarkWritten(texts) != copyRec.WrittenMark
+	moved := exists && originalMoved(plan.Session, copyRec, current)
 
 	switch {
 	case !exists:
@@ -437,7 +439,7 @@ func classifyExistingCopy(
 	case MarkSession(current) != copyRec.CopyMark:
 		plan.Status = "skip"
 		plan.Detail = "the copy was continued, so it is a chat of its own"
-	case !grown:
+	case !grown && !moved:
 		plan.Status = "skip"
 		plan.Detail = "already up to date"
 	case copyRec.WrittenCount > len(texts) ||
@@ -446,8 +448,31 @@ func classifyExistingCopy(
 		plan.Detail = "the original was rewound, so it gets a new copy"
 	default:
 		plan.Status = "update"
+		plan.Moved = moved
 		plan.Detail = fmt.Sprintf("%d new messages", len(texts)-copyRec.WrittenCount)
+
+		if moved {
+			plan.Detail = "moved to " + plan.Session.CWD
+		}
 	}
+}
+
+func originalMoved(
+	original harnesses.NormalizedSession,
+	copyRec *ChatCopy,
+	current harnesses.NormalizedSession,
+) bool {
+	// Claude Desktop moves its chats itself, and their files have to follow its own records
+	if copyRec.TargetDriver == "claudeAgent" {
+		return false
+	}
+
+	written := copyRec.WrittenFolder
+	if written == "" {
+		written = current.CWD
+	}
+
+	return paths.NormalizeFSPath(written, "") != paths.NormalizeFSPath(original.CWD, "")
 }
 
 func ShareChats(
@@ -577,6 +602,7 @@ func executeTargetShare(
 			Session:     plan.Session,
 			Texts:       plan.Texts,
 			CopyID:      copyID,
+			Moved:       plan.Moved,
 			ClaudeModel: cfg.Models.ClaudeDefault,
 		})
 	}
@@ -658,6 +684,11 @@ func verifyAndRecordCopy(
 	found map[string]harnesses.NormalizedSession,
 	copies map[copyTripleKey]ChatCopy,
 ) string {
+	// Without its record, a copy that is gone is made again by the next share
+	if idx < len(results) && results[idx].Deleted {
+		forgetCopies(copies, plan.Session, driver)
+	}
+
 	if idx >= len(results) || results[idx].Error != "" || results[idx].CopyID == "" {
 		plan.Status = "failed"
 		plan.Detail = "the app did not return a chat ID"
@@ -680,13 +711,7 @@ func verifyAndRecordCopy(
 		return ""
 	}
 
-	for _, cid := range append([]string{plan.Session.NativeID}, plan.Session.PriorNativeIDs...) {
-		delete(copies, copyTripleKey{
-			originDriver: plan.Session.Driver,
-			originID:     cid,
-			targetDriver: driver,
-		})
-	}
+	forgetCopies(copies, plan.Session, driver)
 
 	key := copyTripleKey{
 		originDriver: plan.Session.Driver,
@@ -701,9 +726,25 @@ func verifyAndRecordCopy(
 		WrittenCount: len(plan.Texts),
 		WrittenMark:  MarkWritten(plan.Texts),
 		CopyMark:     MarkSession(current),
+
+		WrittenFolder: plan.Session.CWD,
 	}
 
 	return copyID
+}
+
+func forgetCopies(
+	copies map[copyTripleKey]ChatCopy,
+	original harnesses.NormalizedSession,
+	driver string,
+) {
+	for _, cid := range append([]string{original.NativeID}, original.PriorNativeIDs...) {
+		delete(copies, copyTripleKey{
+			originDriver: original.Driver,
+			originID:     cid,
+			targetDriver: driver,
+		})
+	}
 }
 
 func messagesMatchRendered(

@@ -21,6 +21,8 @@ type ChatCopy struct {
 	WrittenCount int    `json:"written_count"`
 	WrittenMark  string `json:"written_mark"`
 	CopyMark     string `json:"copy_mark"`
+	// Where the original was when the copy was written
+	WrittenFolder string `json:"written_folder,omitempty"`
 }
 
 type copiesDoc struct {

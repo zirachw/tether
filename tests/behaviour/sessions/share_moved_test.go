@@ -1,0 +1,174 @@
+package sessions_test
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/zirachw/tether/tests/harness"
+)
+
+const movedChatID = "55555555-5555-4555-8555-555555555555"
+
+func TestCodexStandIn(t *testing.T) {
+	harness.RunCodexServer(t)
+}
+
+func TestMovedChatGetsNewCopyInCodex(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+
+	expectShare(t, shareToCodex(t, env), "copy", "1 messages")
+	expectShare(t, shareToCodex(t, env), "skip", "already up to date")
+	moveClaudeChat(t, env, "/work/beta")
+	expectShare(t, shareToCodex(t, env), "update", "moved to /work/beta")
+	expectCodexCopy(t, env, "/work/beta", 1)
+	expectShare(t, shareToCodex(t, env), "skip", "already up to date")
+
+	copyID := codexChats(env)[0].NativeID
+	harness.WriteCodexRollout(t, env.Paths.CodexSessions(), copyID, "/work/beta", [][3]string{
+		{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"},
+		{"user", "Continue in Codex", "2026-12-19T12:00:00Z"},
+	})
+	moveClaudeChat(t, env, "/work/gamma")
+
+	const own = "the copy was continued, so it is a chat of its own"
+	expectShare(t, shareToCodex(t, env), "skip", own)
+	expectCodexCopy(t, env, "/work/beta", 2)
+}
+
+func TestMovedCopyStaysWhenCodexRefusesDelete(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+	shareToCodex(t, env)
+	moveClaudeChat(t, env, "/work/beta")
+
+	harness.RefuseInCodex(t, env.Paths, "thread/delete", true)
+
+	if plan := shareToCodex(t, env); plan.Status != "failed" {
+		t.Fatalf("Codex refused to delete old copy: got %+v, want failed", plan)
+	}
+
+	expectCodexCopy(t, env, "/work/alpha", 1)
+	harness.RefuseInCodex(t, env.Paths, "thread/delete", false)
+	expectShare(t, shareToCodex(t, env), "update", "moved to /work/beta")
+	expectCodexCopy(t, env, "/work/beta", 1)
+}
+
+func TestMovedChatIsCopiedAfterFailedImport(t *testing.T) {
+	env := harness.NewEnv(t)
+	writeMovableChat(t, env, "/work/alpha")
+	shareToCodex(t, env)
+	moveClaudeChat(t, env, "/work/beta")
+
+	harness.RefuseInCodex(t, env.Paths, "externalAgentConfig/import", true)
+
+	if plan := shareToCodex(t, env); plan.Status != "failed" {
+		t.Fatalf("Codex refused import: got %+v, want failed", plan)
+	}
+
+	harness.RefuseInCodex(t, env.Paths, "externalAgentConfig/import", false)
+	expectShare(t, shareToCodex(t, env), "copy", "1 messages")
+	expectCodexCopy(t, env, "/work/beta", 1)
+}
+
+func TestMovedChatMovesAntigravityCopy(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	turns := [][3]string{{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"}}
+
+	harness.CreateAgyRoot(t, p.AntigravityData(), "", "", 0, "", "")
+	harness.WriteCodexRollout(t, p.CodexSessions(), "codex-1", "/work/alpha", turns)
+	shareToAntigravity(t, env)
+	harness.WriteCodexRollout(t, p.CodexSessions(), "codex-1", "/work/beta", turns)
+
+	expectShare(t, shareToAntigravity(t, env), "update", "moved to /work/beta")
+
+	if chats := antigravityChats(env); len(chats) != 1 || chats[0].CWD != "/work/beta" {
+		t.Fatalf("original moved from alpha to beta: got %+v, want one copy in /work/beta", chats)
+	}
+
+	expectShare(t, shareToAntigravity(t, env), "skip", "already up to date")
+}
+
+func TestMovedChatLeavesClaudeCopyInPlace(t *testing.T) {
+	env := harness.NewEnv(t)
+	p := env.Paths
+	ctx := context.Background()
+	turns := [][3]string{{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"}}
+
+	for _, step := range [][2]string{{"/work/alpha", "copy"}, {"/work/beta", "skip"}} {
+		harness.WriteCodexRollout(t, p.CodexSessions(), "codex-1", step[0], turns)
+
+		all := harness.GatherSessions(ctx, p, env.Cfg, nil)
+		chosen := harness.SelectSessions(p, all, []string{"codex"}, nil)
+		plans := harness.PlanShare(p, all, chosen, []string{"claude"})
+
+		done, err := harness.ShareChats(ctx, p, env.Sys, env.Cfg, plans, nil)
+		if err != nil || len(done) != 1 || done[0].Status != step[1] {
+			t.Fatalf("original in %s: got %+v (%v), want %s", step[0], done, err, step[1])
+		}
+	}
+}
+
+func writeMovableChat(t *testing.T, env *harness.Env, folder string) {
+	t.Helper()
+	harness.WriteClaudeTranscript(
+		t, env.Paths.ClaudeProjects(), "-work-alpha", movedChatID, folder, "Fruit", [][3]string{
+			{"user", "Remember PINEAPPLE", "2026-12-19T11:00:00Z"},
+		},
+	)
+	moveClaudeChat(t, env, folder)
+}
+
+func moveClaudeChat(t *testing.T, env *harness.Env, folder string) {
+	t.Helper()
+
+	entry, _ := json.Marshal(map[string]any{
+		"sessionId": "local_" + movedChatID, "cliSessionId": movedChatID,
+		"cwd": folder, "lastActivityAt": 1000,
+	})
+	file := filepath.Join(
+		env.Paths.ClaudeSessions(), "acct-a", "org", "local_"+movedChatID+".json",
+	)
+	harness.WriteFile(t, file, string(entry))
+}
+
+func shareToCodex(t *testing.T, env *harness.Env) harness.SharePlan {
+	t.Helper()
+
+	ctx := context.Background()
+	find := harness.UseCodexServer(t, env.Paths, "TestCodexStandIn")
+	all := harness.GatherSessions(ctx, env.Paths, env.Cfg, nil)
+	chosen := harness.SelectSessions(env.Paths, all, []string{"claude"}, nil)
+	plans := harness.PlanShare(env.Paths, all, chosen, []string{"codex"})
+
+	done, err := harness.ShareChats(ctx, env.Paths, env.Sys, env.Cfg, plans, find)
+	if err != nil || len(done) != 1 {
+		t.Fatalf("share to Codex: err=%v plans=%+v", err, done)
+	}
+
+	return done[0]
+}
+
+func codexChats(env *harness.Env) []harness.NormalizedChat {
+	return harness.GatherSessions(context.Background(), env.Paths, env.Cfg, []string{"codex"})
+}
+
+func expectShare(t *testing.T, plan harness.SharePlan, status string, detail string) {
+	t.Helper()
+
+	if plan.Status != status || plan.Detail != detail {
+		t.Fatalf("got %s (%s), want %s (%s)", plan.Status, plan.Detail, status, detail)
+	}
+}
+
+func expectCodexCopy(t *testing.T, env *harness.Env, folder string, messages int) {
+	t.Helper()
+
+	chats := codexChats(env)
+	if len(chats) != 1 || chats[0].CWD != folder || len(chats[0].Messages) != messages {
+		t.Fatalf("got %+v, want one copy in %s with %d messages", chats, folder, messages)
+	}
+}
